@@ -335,6 +335,9 @@ void main() {
       expect(find.text('Chưa xác minh được ca đoàn'), findsOneWidget);
       final skill = find.text('Thanh nhạc');
       await tester.scrollUntilVisible(skill, 160);
+      await tester.pumpAndSettle();
+      await Scrollable.ensureVisible(tester.element(skill), alignment: 0.5);
+      await tester.pumpAndSettle();
       await tester.tap(skill);
       await tester.pumpAndSettle();
       expect(find.text('Chi tiết kỹ năng'), findsOneWidget);

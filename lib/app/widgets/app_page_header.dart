@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/app_colors.dart';
+import '../theme/app_spacing.dart';
 import '../theme/app_typography.dart';
 import 'harmonia_svg_art.dart';
 
@@ -17,7 +18,7 @@ class AppPageHeader extends StatelessWidget implements PreferredSizeWidget {
     this.roundedBottom = false,
     this.gradient = AppColors.brandGradient,
     this.titleFontFamily,
-    this.titleSpacing = 20,
+    this.titleSpacing = AppSpacing.pageGutter,
     this.centerTitle = false,
     this.automaticallyImplyLeading = true,
     this.showEmptyAccent = false,
@@ -67,7 +68,7 @@ class AppPageHeader extends StatelessWidget implements PreferredSizeWidget {
         leading != null ||
         (automaticallyImplyLeading &&
             (ModalRoute.of(context)?.canPop ?? false));
-    final leadingReserve = hasLeading ? 56.0 : 20.0;
+    final leadingReserve = (hasLeading ? kToolbarHeight : 0) + titleSpacing;
     final rightFree = centerTitle
         ? (maxWidth - painter.width) / 2 - 12.0
         : maxWidth - leadingReserve - painter.width - 16.0;
@@ -104,6 +105,7 @@ class AppPageHeader extends StatelessWidget implements PreferredSizeWidget {
       elevation: 0,
       scrolledUnderElevation: 0,
       titleSpacing: titleSpacing,
+      actionsPadding: const EdgeInsetsDirectional.only(end: 4),
       titleTextStyle: titleStyle,
       iconTheme: const IconThemeData(color: AppColors.onPrimary),
       actionsIconTheme: const IconThemeData(color: AppColors.onPrimary),

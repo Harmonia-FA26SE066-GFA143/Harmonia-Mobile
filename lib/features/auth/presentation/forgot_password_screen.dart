@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/widgets/harmonia_svg_art.dart';
 import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../app/widgets/harmonia_logo.dart';
 import '../data/auth_dto.dart';
@@ -101,7 +102,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
       body: SafeArea(
         top: false,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
+          padding: AppSpacing.pageInsets,
           children: [
             Center(
               child: ConstrainedBox(

@@ -190,18 +190,16 @@ class MockProfileRepositoryImpl implements ProfileRepository {
         assignmentsTotal: 2,
         assignmentsPassed: 2,
       ),
-      const ParticipationHistoryDto(
-        eventId: 'event-02',
-        eventDate: '2026-09-20',
-        title: 'Chúa nhật XXV Thường niên',
-        liturgicalSeasonName: 'Mùa Thường niên',
-        participationStatus: 'Confirmed',
-        servedSkills: ['Soprano'],
-        rehearsalsHeld: 2,
-        rehearsalsAttended: 1,
-        assignmentsTotal: 3,
-        assignmentsPassed: 2,
-      ),
+      ParticipationHistoryDto.fromJson({
+        'eventId': 'event-02',
+        'eventDate': '2026-09-20',
+        'title': null,
+        'participationStatus': 'Invited',
+        'rehearsalsHeld': 1,
+        'rehearsalsAttended': 0,
+        'assignmentsTotal': 0,
+        'assignmentsPassed': 0,
+      }),
     ];
     return PagedList<ParticipationHistoryDto>(
       items: mockItems,

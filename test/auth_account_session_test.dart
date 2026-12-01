@@ -11,6 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:harmonia_mobile/app/router/splash_screen.dart';
 import 'package:harmonia_mobile/app/router/app_router.dart';
+import 'package:harmonia_mobile/app/theme/app_colors.dart';
+import 'package:harmonia_mobile/app/theme/app_theme.dart';
 import 'package:harmonia_mobile/core/di/core_providers.dart';
 import 'package:harmonia_mobile/core/errors/app_exceptions.dart';
 import 'package:harmonia_mobile/core/network/api_client.dart';
@@ -701,7 +703,10 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp.router(routerConfig: router),
+        child: MaterialApp.router(
+          routerConfig: router,
+          theme: AppTheme.lightTheme,
+        ),
       ),
     );
     await tester.pump();
@@ -948,6 +953,26 @@ void main() {
           find.text(director ? 'Ca đoàn Cecilia' : 'Danh sách bài hát • Bản 1'),
           findsOneWidget,
         );
+        expect(
+          tester
+              .widget<NavigationBar>(find.byType(NavigationBar))
+              .selectedIndex,
+          2,
+        );
+
+        await tester.tap(
+          find.widgetWithText(NavigationDestination, 'Trang chủ'),
+        );
+        await tester.pumpAndSettle();
+        expect(router.routeInformationProvider.value.uri.path, '/home');
+
+        final workspaceTab = find.widgetWithText(NavigationDestination, label);
+        await tester.tap(workspaceTab);
+        await tester.pumpAndSettle();
+        expect(router.routeInformationProvider.value.uri.path, workspace);
+        await tester.tap(workspaceTab);
+        await tester.pumpAndSettle();
+        expect(router.routeInformationProvider.value.uri.path, workspace);
 
         router.go(director ? '/approvals' : '/manage');
         await tester.pumpAndSettle();
@@ -1018,10 +1043,33 @@ void main() {
         final action = find.text('Đăng xuất');
         expect(action, findsOneWidget);
         await tester.ensureVisible(action);
+        final logoutButton = find.widgetWithText(FilledButton, 'Đăng xuất');
+        final logoutMaterial = find.descendant(
+          of: logoutButton,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Material && widget.type == MaterialType.button,
+          ),
+        );
+        expect(
+          tester.widget<Material>(logoutMaterial).color,
+          AppColors.primary,
+        );
         await tester.tap(action);
         await tester.pumpAndSettle();
         final confirm = find.widgetWithText(ElevatedButton, 'Đăng xuất');
         final cancel = find.widgetWithText(OutlinedButton, 'Hủy');
+        final confirmMaterial = find.descendant(
+          of: confirm,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Material && widget.type == MaterialType.button,
+          ),
+        );
+        expect(
+          tester.widget<Material>(confirmMaterial).color,
+          AppColors.primary,
+        );
         expect(tester.getSize(cancel), tester.getSize(confirm));
         expect(
           tester.getCenter(cancel).dy,

@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../../../app/widgets/harmonia_refresh_indicator.dart';
 import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/app_spacing.dart';
 import '../../../app/widgets/harmonia_logo.dart';
 import '../../../app/widgets/harmonia_svg_art.dart';
 import '../../../app/widgets/member_choir_visuals.dart';
@@ -207,7 +208,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                         children: [
                           _calendarHeader(captionLabel, isMonthTab: isMonthTab),
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                            padding: AppSpacing.pageInsets.copyWith(bottom: 0),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
@@ -365,7 +366,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       ],
     ),
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+      padding: AppSpacing.pageInsets,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

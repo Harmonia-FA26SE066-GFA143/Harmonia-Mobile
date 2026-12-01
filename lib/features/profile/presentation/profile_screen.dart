@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../app/widgets/app_page_header.dart';
 import '../../../app/widgets/harmonia_svg_art.dart';
@@ -100,11 +101,10 @@ final _profileDateOfBirthFormatter = TextInputFormatter.withFunction((
 });
 
 final _profileActionButtonStyle = OutlinedButton.styleFrom(
-  foregroundColor: AppColors.statusDanger,
-  backgroundColor: AppColors.statusDangerSoft,
+  backgroundColor: AppColors.primarySoft,
   minimumSize: const Size(0, 48),
   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-  side: const BorderSide(color: AppColors.statusDanger, width: 1.2),
+  side: const BorderSide(color: AppColors.primary, width: 1.2),
   textStyle: AppTypography.labelLarge.copyWith(fontWeight: FontWeight.bold),
 );
 
@@ -1400,8 +1400,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               children: [
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.statusDanger,
-                    foregroundColor: Colors.white,
                     minimumSize: const Size(
                       0,
                       MemberChoirStyle.dialogActionHeight,
@@ -1538,7 +1536,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     )
                   : AntiphonaryBackground(
                       child: ListView(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                        padding: AppSpacing.pageInsets,
                         children: [
                           StitchEntrance(
                             child: _ProfileSummary(
@@ -1553,9 +1551,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   : () => _showAvatarActions(repo, profile),
                             ),
                           ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: AppSpacing.sectionGap),
                           _PersonalInformation(profile: profile),
-                          const SizedBox(height: 20),
+                          const SizedBox(height: AppSpacing.sectionGap),
                           _ProfileSectionHeading(
                             title: 'Kỹ năng & Thẩm định\nchuyên môn',
                             inlineAction: true,
@@ -1637,7 +1635,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   child: const Text('Tải thêm kỹ năng'),
                                 ),
                           ],
-                          const SizedBox(height: 20),
+                          const SizedBox(height: AppSpacing.sectionGap),
                           const _ProfileSectionHeading(
                             title: 'Cài đặt tài khoản',
                           ),
@@ -1682,15 +1680,22 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               onTap: () => context.push('/change-password'),
                             ),
                           ),
-                          const SizedBox(height: 10),
-                          OutlinedButton(
-                            style: _profileActionButtonStyle,
+                          const SizedBox(height: AppSpacing.itemGap),
+                          FilledButton(
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 48),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 12,
+                              ),
+                            ),
                             onPressed: busy
                                 ? null
                                 : () => _showLogoutDialog(context),
                             child: const Text(
                               'Đăng xuất',
                               textAlign: TextAlign.center,
+                              style: TextStyle(fontWeight: FontWeight.bold),
                             ),
                           ),
                         ],
@@ -2014,43 +2019,57 @@ class _PersonalInformation extends StatelessWidget {
                 for (final (index, (icon, label, value)) in fields.indexed) ...[
                   if (index > 0)
                     const Divider(height: 1, color: MemberChoirStyle.border),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Row(
-                      spacing: 10,
-                      children: [
-                        Icon(icon, size: 18, color: MemberChoirStyle.accent),
-                        Expanded(
-                          flex: 2,
-                          child: Text(
-                            label,
-                            style: AppTypography.labelMedium.copyWith(
-                              color: const Color(0xFF615558),
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          flex: 3,
-                          child: Text(
-                            value?.trim().isNotEmpty == true
-                                ? value!
-                                : 'Chưa cập nhật',
-                            textAlign: TextAlign.end,
-                            style: AppTypography.labelMedium.copyWith(
-                              color: AppColors.onSurface,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                  _buildField(icon, label, value),
                 ],
               ],
             ),
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildField(IconData icon, String label, String? value) {
+    final isEmail = icon == Icons.email_outlined;
+    final hasValue = value?.trim().isNotEmpty == true;
+    final valueText = Text(
+      hasValue ? value! : 'Chưa cập nhật',
+      maxLines: isEmail ? 1 : null,
+      overflow: isEmail ? TextOverflow.ellipsis : null,
+      textAlign: TextAlign.end,
+      style: AppTypography.labelMedium.copyWith(
+        color: AppColors.onSurface,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        spacing: 10,
+        children: [
+          Icon(icon, size: 18, color: MemberChoirStyle.accent),
+          Expanded(
+            flex: isEmail ? 1 : 2,
+            child: Text(
+              label,
+              style: AppTypography.labelMedium.copyWith(
+                color: const Color(0xFF615558),
+              ),
+            ),
+          ),
+          Expanded(
+            flex: 3,
+            child: isEmail && hasValue
+                ? Tooltip(
+                    message: value!,
+                    excludeFromSemantics: true,
+                    child: valueText,
+                  )
+                : valueText,
+          ),
+        ],
+      ),
     );
   }
 }
