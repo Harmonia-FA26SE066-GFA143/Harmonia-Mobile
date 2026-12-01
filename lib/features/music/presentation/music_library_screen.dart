@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 
 import '../../../app/widgets/harmonia_refresh_indicator.dart';
 import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../app/widgets/app_page_header.dart';
 import '../../../app/widgets/harmonia_svg_art.dart';
@@ -405,7 +406,7 @@ class _MusicLibraryScreenState extends ConsumerState<MusicLibraryScreen> {
         .firstOrNull;
 
     Widget pad(Widget child) => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.pageGutter),
       child: child,
     );
 
@@ -852,7 +853,9 @@ class _MusicLibraryScreenState extends ConsumerState<MusicLibraryScreen> {
           tooltip: 'Quay lại',
           icon: const BackButtonIcon(),
           onPressed: () {
-            if (context.canPop()) {
+            if (searchActive) {
+              _clearSearch(notifier, close: true);
+            } else if (context.canPop()) {
               context.pop();
             } else {
               context.go('/home');

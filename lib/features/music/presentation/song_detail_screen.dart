@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../../../app/widgets/harmonia_refresh_indicator.dart';
 import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../app/widgets/app_page_header.dart';
 import '../../../app/widgets/harmonia_svg_art.dart';
@@ -60,6 +61,7 @@ class SongDetailScreen extends ConsumerWidget {
       appBar: AppPageHeader(
         gradient: MemberChoirStyle.header,
         titleFontFamily: MemberChoirStyle.displayFont,
+        titleSpacing: 20,
         showChantMotif: true,
         chantRightPadding: 7,
         title: Column(
@@ -153,7 +155,7 @@ class SongDetailScreen extends ConsumerWidget {
                 onRefresh: () async => await ref.refresh(provider.future),
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                  padding: AppSpacing.pageInsets,
                   children: [
                     StitchEntrance(child: _SongOverview(song: song)),
                     if (audio.isNotEmpty) ...[

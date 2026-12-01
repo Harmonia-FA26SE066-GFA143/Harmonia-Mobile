@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_pdfview/flutter_pdfview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,6 +26,7 @@ import 'package:harmonia_mobile/features/music/data/music_dto.dart' as music;
 import 'package:harmonia_mobile/features/music/data/music_repository.dart';
 import 'package:harmonia_mobile/features/music/data/song_models.dart'
     show SongListItem;
+import 'package:harmonia_mobile/features/music/presentation/material_pdf_reader.dart';
 import 'package:harmonia_mobile/features/music/presentation/song_detail_screen.dart';
 import 'package:harmonia_mobile/features/practice/data/practice_models.dart';
 import 'package:harmonia_mobile/features/practice/data/practice_repository.dart'
@@ -135,6 +137,42 @@ class InteractiveScoreRepository extends MockMusicRepositoryImpl {
 }
 
 void main() {
+  testWidgets('inline PDF fits the full page and scrolls across pages', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MaterialPdfReader(
+            filePath: 'score.pdf',
+            initialPage: 0,
+            busy: false,
+            onPageChanged: (_) {},
+            onReload: () {},
+            scrollVertically: true,
+          ),
+        ),
+      ),
+    );
+    final finder = find.byType(PDFView);
+    final view = tester.widget<PDFView>(finder);
+    expect(view.fitPolicy, FitPolicy.BOTH);
+    expect(view.swipeHorizontal, isFalse);
+    expect(view.pageSnap, isFalse);
+    expect(view.pageFling, isFalse);
+    expect(find.byTooltip('Trang trước'), findsNothing);
+    expect(find.byTooltip('Trang sau'), findsNothing);
+
+    view.onRender!(1);
+    await tester.pump();
+    expect(tester.widget<PDFView>(finder).gestureRecognizers, isNull);
+    view.onRender!(3);
+    await tester.pump();
+    final scrollableView = tester.widget<PDFView>(finder);
+    expect(scrollableView.gestureRecognizers, isNotEmpty);
+    expect(scrollableView.key, isNot(view.key));
+  }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
+
   testWidgets('MusicXML requests rendered playback for the selected material', (
     tester,
   ) async {
@@ -977,6 +1015,16 @@ void main() {
         findsOneWidget,
       );
 
+      final requestsBeforeBack = repo.songKeywords.length;
+      await tester.tap(find.byTooltip('Quay lại'));
+      await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, '/');
+      expect(searchField, findsNothing);
+      expectLibraryTitle('Thư viện thánh ca');
+      expect(repo.songKeywords.length, requestsBeforeBack);
+
+      await tester.tap(find.byTooltip('Tìm kiếm'));
+      await tester.pumpAndSettle();
       await tester.enterText(searchField, '   ');
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
@@ -1017,8 +1065,9 @@ void main() {
       expect(matchingMaterial, findsOneWidget);
       expect(find.text('Tổng phổ PDF Lễ Tro - Ca Đoàn'), findsNothing);
 
-      await tester.tap(find.byTooltip('Đóng tìm kiếm'));
+      await tester.tap(find.byTooltip('Quay lại'));
       await tester.pumpAndSettle();
+      expect(router.routeInformationProvider.value.uri.path, '/');
       expect(searchField, findsNothing);
       expectLibraryTitle('Tài liệu học của tôi');
       expect(repo.materialKeywords.last, '');

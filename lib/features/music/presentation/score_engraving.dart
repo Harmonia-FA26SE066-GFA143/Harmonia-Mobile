@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -13,13 +14,13 @@ import '../data/score_package.dart';
 class ScoreEngraving extends StatefulWidget {
   final DownloadedScore score;
   final ValueListenable<double> position;
-  final bool followPlayback;
+  final bool fillAvailableHeight;
 
   const ScoreEngraving({
     super.key,
     required this.score,
     required this.position,
-    this.followPlayback = false,
+    this.fillAvailableHeight = false,
   });
 
   @override
@@ -162,7 +163,7 @@ class _ScoreEngravingState extends State<ScoreEngraving> {
         }
       }
       if (!_failed) {
-        await _run(channel, 'HarmoniaScore.load(${widget.followPlayback})');
+        await _run(channel, 'HarmoniaScore.load()');
       }
     } catch (error) {
       if (kDebugMode) {
@@ -175,8 +176,12 @@ class _ScoreEngravingState extends State<ScoreEngraving> {
   @override
   Widget build(BuildContext context) {
     if (_failed) return const Text('Không thể hiển thị khuông nhạc.');
+    // In the shorter layout, the score is nested in a Flutter ListView.
+    final gestures = widget.fillAvailableHeight
+        ? null
+        : const {Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new)};
     return SizedBox(
-      height: widget.followPlayback ? double.infinity : 400,
+      height: widget.fillAvailableHeight ? double.infinity : 400,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -184,10 +189,12 @@ class _ScoreEngravingState extends State<ScoreEngraving> {
             TargetPlatform.android => AndroidView(
               viewType: _viewType,
               onPlatformViewCreated: _onCreated,
+              gestureRecognizers: gestures,
             ),
             TargetPlatform.iOS => UiKitView(
               viewType: _viewType,
               onPlatformViewCreated: _onCreated,
+              gestureRecognizers: gestures,
             ),
             _ => const Center(
               child: Text('Khuông nhạc hỗ trợ trên Android và iOS.'),

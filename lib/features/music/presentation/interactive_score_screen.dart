@@ -353,7 +353,7 @@ class _ScorePlayerState extends State<_ScorePlayer> {
                 child: ScoreEngraving(
                   score: widget.data,
                   position: _position,
-                  followPlayback: true,
+                  fillAvailableHeight: true,
                 ),
               ),
             ),

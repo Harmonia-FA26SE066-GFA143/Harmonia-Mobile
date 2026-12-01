@@ -165,9 +165,9 @@ class _PracticePdfPanelState extends ConsumerState<PracticePdfPanel> {
                             ),
                     ),
                     SizedBox(
-                      height: (MediaQuery.sizeOf(context).height * 0.48).clamp(
+                      height: (MediaQuery.sizeOf(context).height * 0.72).clamp(
                         240.0,
-                        520.0,
+                        680.0,
                       ),
                       child: ref
                           .watch(fileProvider)
@@ -183,6 +183,7 @@ class _PracticePdfPanelState extends ConsumerState<PracticePdfPanel> {
                               key: ObjectKey(pdf),
                               filePath: pdf.file.path,
                               initialPage: 0,
+                              scrollVertically: true,
                               busy: false,
                               onPageChanged: (_) {},
                               onReload: () => ref.invalidate(fileProvider),
