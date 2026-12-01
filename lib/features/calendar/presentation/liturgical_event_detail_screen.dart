@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/app_spacing.dart';
 import '../../../app/widgets/app_page_header.dart';
 import '../../../app/widgets/harmonia_svg_art.dart';
 import '../../../app/widgets/member_choir_visuals.dart';
@@ -244,6 +245,25 @@ class LiturgicalEventDetailScreen extends ConsumerWidget {
                                       ),
                                     ],
                                   ),
+                                  for (final assignment in detail.assignments)
+                                    if (assignment.songTitle != null ||
+                                        assignment.note?.trim().isNotEmpty ==
+                                            true) ...[
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        [
+                                          if (detail.assignments.length > 1)
+                                            assignment.skillName,
+                                          ?assignment.songTitle,
+                                          if (assignment.note
+                                                  ?.trim()
+                                                  .isNotEmpty ==
+                                              true)
+                                            assignment.note!,
+                                        ].join('\n'),
+                                        style: AppTypography.bodySmall,
+                                      ),
+                                    ],
                                 ],
                               ),
                             ),
@@ -253,11 +273,11 @@ class LiturgicalEventDetailScreen extends ConsumerWidget {
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 16, 12, 24),
+                    padding: AppSpacing.pageInsets,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (detail.specialRequirements?.isNotEmpty == true)
+                        if (detail.specialRequirements?.isNotEmpty == true) ...[
                           Card(
                             child: Padding(
                               padding: const EdgeInsets.all(20),
@@ -274,43 +294,8 @@ class LiturgicalEventDetailScreen extends ConsumerWidget {
                               ),
                             ),
                           ),
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(20),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const _ServiceSectionTitle('Phân công của bạn'),
-                                if (detail.assignments.isEmpty)
-                                  const Text('Chưa có phân công được công bố.'),
-                                for (final assignment in detail.assignments)
-                                  ListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    leading: const Icon(Icons.assignment_ind),
-                                    title: Text(assignment.skillName),
-                                    subtitle:
-                                        assignment.songTitle == null &&
-                                            assignment.note
-                                                    ?.trim()
-                                                    .isNotEmpty !=
-                                                true
-                                        ? null
-                                        : Text(
-                                            [
-                                              ?assignment.songTitle,
-                                              if (assignment.note
-                                                      ?.trim()
-                                                      .isNotEmpty ==
-                                                  true)
-                                                assignment.note!,
-                                            ].join('\n'),
-                                          ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 20),
+                          const SizedBox(height: AppSpacing.sectionGap),
+                        ],
                         // Participation response
                         Card(
                           child: Padding(
@@ -425,7 +410,7 @@ class LiturgicalEventDetailScreen extends ConsumerWidget {
                             ),
                           ),
                         ),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: AppSpacing.sectionGap),
                         Card(
                           child: Padding(
                             padding: const EdgeInsets.all(20),

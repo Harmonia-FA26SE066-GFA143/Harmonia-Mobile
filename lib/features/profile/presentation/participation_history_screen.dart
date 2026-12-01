@@ -5,10 +5,12 @@ import 'package:intl/intl.dart';
 import '../../../app/widgets/harmonia_refresh_indicator.dart';
 import '../../../app/widgets/harmonia_svg_art.dart';
 import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../app/widgets/app_page_header.dart';
 import '../../../app/widgets/member_choir_visuals.dart';
 import '../../../core/errors/error_messages.dart';
+import '../../calendar/data/liturgical_models.dart';
 import '../../lookups/data/lookup_dto.dart';
 import '../../lookups/data/lookups_api_service.dart';
 import '../../practice/presentation/practice_history_screen.dart';
@@ -379,10 +381,10 @@ class _ParticipationHistoryContentState
                 onRefresh: () => _loadHistory(reset: true),
                 color: AppColors.primary,
                 child: ListView.separated(
-                  padding: const EdgeInsets.all(16),
+                  padding: AppSpacing.pageInsets,
                   itemCount: _items.length + (_hasNextPage ? 1 : 0),
                   separatorBuilder: (context, index) =>
-                      const SizedBox(height: 12),
+                      const SizedBox(height: AppSpacing.itemGap),
                   itemBuilder: (context, index) {
                     if (index == _items.length) {
                       return Center(
@@ -406,6 +408,11 @@ class _ParticipationHistoryContentState
                     }
 
                     final item = _items[index];
+                    final title = item.title.trim();
+                    final eventDate = DateTime.tryParse(item.eventDate);
+                    final response = ParticipationStatus.fromWire(
+                      item.participationStatus,
+                    );
                     final rehearsalsPercent = item.rehearsalsHeld > 0
                         ? (item.rehearsalsAttended / item.rehearsalsHeld * 100)
                               .round()
@@ -459,7 +466,10 @@ class _ParticipationHistoryContentState
                                     ),
                                   ],
                                   Text(
-                                    item.eventDate,
+                                    eventDate == null
+                                        ? item.eventDate
+                                        : DateFormat('dd/MM/yyyy')
+                                              .format(eventDate),
                                     style: AppTypography.labelSmall.copyWith(
                                       color: AppColors.muted,
                                     ),
@@ -469,11 +479,18 @@ class _ParticipationHistoryContentState
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              item.title,
+                              title.isEmpty ? 'Sự kiện phụng vụ' : title,
                               style: AppTypography.titleMedium.copyWith(
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
+                            if (response != ParticipationStatus.unknown) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                'Phản hồi: ${response.label}',
+                                style: AppTypography.bodySmall,
+                              ),
+                            ],
                             if (item.servedSkills.isNotEmpty) ...[
                               const SizedBox(height: 6),
                               Row(
@@ -505,8 +522,9 @@ class _ParticipationHistoryContentState
                                   child: _buildMetricTile(
                                     icon: Icons.groups_rounded,
                                     label: 'Điểm danh buổi tập',
-                                    value:
-                                        '${item.rehearsalsAttended}/${item.rehearsalsHeld}',
+                                    value: rehearsalsPercent == null
+                                        ? 'Chưa có buổi tập'
+                                        : '${item.rehearsalsAttended}/${item.rehearsalsHeld}',
                                     percent: rehearsalsPercent,
                                   ),
                                 ),
@@ -519,8 +537,9 @@ class _ParticipationHistoryContentState
                                   child: _buildMetricTile(
                                     icon: Icons.check_circle_outline_rounded,
                                     label: 'Bài tập đạt',
-                                    value:
-                                        '${item.assignmentsPassed}/${item.assignmentsTotal}',
+                                    value: assignmentsPercent == null
+                                        ? 'Chưa có bài tập'
+                                        : '${item.assignmentsPassed}/${item.assignmentsTotal}',
                                     percent: assignmentsPercent,
                                   ),
                                 ),
