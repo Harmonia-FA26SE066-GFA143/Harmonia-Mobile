@@ -30,8 +30,6 @@ const _stitchOutline = Color(0xFF76767E);
 const _stitchCardBorder = Color(0x4DC6C6CE);
 const _stitchDivider = Color(0x33C6C6CE);
 const _stitchSurfaceContainerLow = Color(0xFFF0F3FF);
-const _stitchSurfaceContainer = Color(0xFFE7EEFF);
-const _stitchSurfaceContainerHigh = Color(0xFFDEE8FF);
 const _stitchSurfaceContainerHighest = Color(0x66D8E3FB);
 const _outsideMonthText = Color(0xFFA4A4AB);
 
@@ -154,7 +152,7 @@ class _LiturgicalMonthCalendarState
                   IconButton(
                     style: IconButton.styleFrom(
                       foregroundColor: _stitchOutline,
-                      hoverColor: _stitchSurfaceContainer,
+                      hoverColor: AppColors.primarySoft,
                     ),
                     icon: const Icon(Icons.close_rounded, size: 20),
                     onPressed: () => Navigator.of(ctx).pop(),
@@ -172,8 +170,8 @@ class _LiturgicalMonthCalendarState
                         IconButton(
                           tooltip: 'Năm trước',
                           style: IconButton.styleFrom(
-                            foregroundColor: _stitchPrimary,
-                            hoverColor: _stitchSurfaceContainer,
+                            foregroundColor: AppColors.primary,
+                            hoverColor: AppColors.primarySoft,
                           ),
                           icon: const Icon(Icons.chevron_left_rounded),
                           onPressed: () =>
@@ -193,8 +191,8 @@ class _LiturgicalMonthCalendarState
                         IconButton(
                           tooltip: 'Năm sau',
                           style: IconButton.styleFrom(
-                            foregroundColor: _stitchPrimary,
-                            hoverColor: _stitchSurfaceContainer,
+                            foregroundColor: AppColors.primary,
+                            hoverColor: AppColors.primarySoft,
                           ),
                           icon: const Icon(Icons.chevron_right_rounded),
                           onPressed: () =>
@@ -231,7 +229,7 @@ class _LiturgicalMonthCalendarState
                             decoration: BoxDecoration(
                               color: isSelected
                                   ? MemberChoirStyle.wine
-                                  : _stitchSurfaceContainerLow,
+                                  : AppColors.surfaceContainerLow,
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(
                                 color: isSelected
@@ -390,22 +388,16 @@ class _LiturgicalMonthCalendarState
                     child: Center(
                       child: TextButton(
                         onPressed: () => _pickMonthYear(context),
-                        style:
-                            TextButton.styleFrom(
-                              foregroundColor: _stitchPrimary,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
-                              minimumSize: const Size(0, 36),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                            ).copyWith(
-                              overlayColor: const WidgetStatePropertyAll(
-                                _stitchSurfaceContainer,
-                              ),
-                            ),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          minimumSize: const Size(0, 36),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           spacing: 4,
@@ -417,7 +409,7 @@ class _LiturgicalMonthCalendarState
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: AppTypography.titleMedium.copyWith(
-                                  color: _stitchPrimary,
+                                  color: AppColors.primary,
                                   fontSize: 16,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -1081,30 +1073,18 @@ class _MonthRehearsalCard extends StatelessWidget {
                     alignment: AlignmentDirectional.centerEnd,
                     child: TextButton(
                       onPressed: onOpen,
-                      style:
-                          TextButton.styleFrom(
-                            foregroundColor: _stitchPrimary,
-                            backgroundColor: _stitchSurfaceContainer,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            minimumSize: const Size(0, 36),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ).copyWith(
-                            backgroundColor: WidgetStateProperty.resolveWith((
-                              states,
-                            ) {
-                              if (states.contains(WidgetState.hovered) ||
-                                  states.contains(WidgetState.pressed)) {
-                                return _stitchSurfaceContainerHigh;
-                              }
-                              return _stitchSurfaceContainer;
-                            }),
-                          ),
+                      style: TextButton.styleFrom(
+                        backgroundColor: AppColors.primarySoft,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        minimumSize: const Size(0, 36),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
                       child: const Text(
                         'Xem chi tiết',
                         style: TextStyle(
@@ -1376,7 +1356,7 @@ class _CalendarDayCell extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             key: ValueKey('calendar-month-day-${date.day}'),
-            hoverColor: _stitchSurfaceContainerLow,
+            hoverColor: AppColors.primarySoft,
             onTap: onTap,
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,

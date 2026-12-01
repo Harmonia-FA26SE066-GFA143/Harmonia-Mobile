@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:harmonia_mobile/app/theme/app_colors.dart';
 import 'package:harmonia_mobile/app/theme/app_theme.dart';
 import 'package:harmonia_mobile/app/widgets/harmonia_logo.dart';
 import 'package:harmonia_mobile/core/di/core_providers.dart';
@@ -454,7 +455,18 @@ void main() {
     );
     await open(tester);
 
-    await tester.tap(find.byTooltip('Tuần trước'));
+    final previousWeek = find.byWidgetPredicate(
+      (widget) => widget is IconButton && widget.tooltip == 'Tuần trước',
+    );
+    expect(
+      tester
+          .widget<IconButton>(previousWeek)
+          .style
+          ?.foregroundColor
+          ?.resolve({}),
+      AppColors.primary,
+    );
+    await tester.tap(previousWeek);
     await tester.pumpAndSettle();
 
     final monday = DateTime(
@@ -556,6 +568,10 @@ void main() {
 
     // Tap on month title to open picker
     final monthTitle = find.textContaining('Tháng ${repo.day.month}');
+    expect(
+      tester.widget<Text>(monthTitle.first).style?.color,
+      AppColors.primary,
+    );
     await tester.tap(monthTitle.first);
     await tester.pumpAndSettle();
 

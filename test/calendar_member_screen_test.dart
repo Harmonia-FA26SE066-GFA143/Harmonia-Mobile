@@ -132,7 +132,8 @@ void main() {
       expect(find.text('Thứ Bảy, 10/10/2026 • 08:00'), findsOneWidget);
       expect(find.text('08:00:00'), findsNothing);
       expect(find.text('Chưa có thông tin phân công'), findsNothing);
-      expect(find.text('Chưa có phân công được công bố.'), findsOneWidget);
+      expect(find.text('Phân công của bạn'), findsNothing);
+      expect(find.textContaining('Phân công:'), findsNothing);
       await tester.ensureVisible(find.text('Danh sách bài hát phụng vụ'));
       await tester.pumpAndSettle();
       expect(find.text('Chưa có danh sách'), findsOneWidget);
@@ -306,8 +307,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Published event'), findsOneWidget);
       expect(find.text('Sự kiện không có trong lịch sắp tới'), findsNothing);
-      expect(find.text('Phân công của bạn'), findsOneWidget);
-      expect(find.text('Test song'), findsOneWidget);
+      expect(find.text('Phân công của bạn'), findsNothing);
+      expect(find.text('Phân công: Alto'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.ancestor(
+            of: find.text('Published event'),
+            matching: find.byType(Card),
+          ),
+          matching: find.textContaining('Test song'),
+        ),
+        findsOneWidget,
+      );
       const responseLabels = ['Xác nhận', 'Báo vắng', 'Chưa chắc'];
       for (final label in responseLabels) {
         expect(find.widgetWithText(OutlinedButton, label), findsNothing);

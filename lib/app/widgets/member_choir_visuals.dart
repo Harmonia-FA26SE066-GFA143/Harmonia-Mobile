@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
+import '../theme/app_spacing.dart';
 
 class MemberChoirStyle {
   MemberChoirStyle._();
@@ -30,18 +31,31 @@ class MemberChoirStyle {
   static Widget pairedActions({
     required Widget cancel,
     required Widget confirm,
-  }) {
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 10,
-        children: [
-          Expanded(child: cancel),
-          Expanded(child: confirm),
-        ],
-      ),
-    );
-  }
+  }) => Builder(
+    builder: (context) {
+      final useColumn =
+          MediaQuery.sizeOf(context).width < 360 ||
+          MediaQuery.textScalerOf(context).scale(16) >= 20;
+      if (useColumn) {
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: AppSpacing.itemGap,
+          children: [cancel, confirm],
+        );
+      }
+      return IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: AppSpacing.itemGap,
+          children: [
+            Expanded(child: cancel),
+            Expanded(child: confirm),
+          ],
+        ),
+      );
+    },
+  );
 
   static InputDecoration choiceDecoration(InputDecoration decoration) {
     final border = switch (decoration.border) {

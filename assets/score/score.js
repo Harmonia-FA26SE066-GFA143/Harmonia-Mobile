@@ -2,10 +2,7 @@
 
 const sheet = document.getElementById('sheet');
 const state = document.getElementById('state');
-const pages = document.getElementById('pages');
-const previous = document.getElementById('previous');
-const next = document.getElementById('next');
-const pageNumber = document.getElementById('pageNumber');
+const returnToPlayback = document.getElementById('returnToPlayback');
 const buffers = { score: [], timeline: [], preview: [] };
 const previewVersion = 2;
 let toolkit;
@@ -13,14 +10,15 @@ let engineLoading = false;
 let pendingSource;
 let engraved = false;
 let previewShown = false;
-let page = 0;
-let pageCount = 0;
+let pages = [];
+let pageObserver;
 let notes = [];
 let latestEnd = [];
 let highlighted = new Set();
-let followedPage = 0;
+let activeNotes = [];
+let focusNote;
 let position = -1;
-let followPlayback = false;
+let browsing = false;
 
 function notify(message) {
   if (window.webkit?.messageHandlers?.scoreStatus) {
@@ -82,19 +80,55 @@ function continueEngraving() {
   else engrave();
 }
 
-function render(target) {
-  if (!engraved || target < 1 || target > pageCount || target === page) return;
-  sheet.innerHTML = toolkit.renderToSVG(target);
-  page = target;
-  pageNumber.textContent = target + ' / ' + pageCount;
-  previous.disabled = page === 1;
-  next.disabled = page === pageCount;
-  highlighted.clear();
-  if (followPlayback) sheet.scrollTop = 0;
+function renderPage(number) {
+  const container = pages[number - 1];
+  if (!container || container.firstElementChild) return;
+  container.innerHTML = toolkit.renderToSVG(number);
+  pageObserver.unobserve(container);
 }
 
-previous.addEventListener('click', () => render(page - 1));
-next.addEventListener('click', () => render(page + 1));
+function buildPages(count, firstPageSvg) {
+  pages = Array.from({ length: count }, (_, index) => {
+    const container = document.createElement('div');
+    container.className = 'score-page';
+    container.dataset.page = index + 1;
+    return container;
+  });
+  pages[0].innerHTML = firstPageSvg;
+  sheet.replaceChildren(...pages);
+  pageObserver = new IntersectionObserver(entries => {
+    try {
+      for (const entry of entries) {
+        if (entry.isIntersecting) renderPage(Number(entry.target.dataset.page));
+      }
+      highlightActive();
+    } catch (_) {
+      pageObserver.disconnect();
+      showError('page');
+    }
+  }, { root: sheet, rootMargin: '100% 0px' });
+  for (const container of pages.slice(1)) pageObserver.observe(container);
+}
+
+function startBrowsing() {
+  if (!notes.length || browsing || sheet.scrollHeight <= sheet.clientHeight) return;
+  browsing = true;
+  returnToPlayback.hidden = false;
+}
+
+sheet.addEventListener('touchmove', startBrowsing, { passive: true });
+sheet.addEventListener('wheel', startBrowsing, { passive: true });
+sheet.addEventListener('keydown', ({ key }) => {
+  if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(key)) {
+    startBrowsing();
+  }
+});
+returnToPlayback.addEventListener('click', () => {
+  browsing = false;
+  returnToPlayback.hidden = true;
+  followCurrentNote(true);
+  highlightActive();
+});
 
 function append(kind, encoded) {
   if (!Object.prototype.hasOwnProperty.call(buffers, kind)) return;
@@ -117,11 +151,9 @@ function read(kind) {
   return result;
 }
 
-function load(follow = false) {
+function load() {
   let stage = 'xml';
   try {
-    followPlayback = follow;
-    document.body.classList.toggle('follow-playback', followPlayback);
     const source = read('score');
     if (/<!ENTITY/i.test(source)) throw new Error('Unsupported entity');
     const xml = new DOMParser().parseFromString(
@@ -161,13 +193,7 @@ function load(follow = false) {
             preview.pageCount > 0 && typeof preview.svg === 'string' &&
             preview.svg.trimStart().startsWith('<svg ')) {
           sheet.innerHTML = preview.svg;
-          page = 1;
-          pageCount = preview.pageCount;
-          pageNumber.textContent = '1 / ' + pageCount;
-          previous.disabled = true;
-          next.disabled = true;
           state.hidden = true;
-          pages.hidden = pageCount === 1;
           previewShown = true;
           notify('loaded');
         }
@@ -186,16 +212,15 @@ function engrave() {
   try {
     if (!toolkit.loadData(pendingSource)) throw new Error('Invalid score');
     pendingSource = null;
-    pageCount = toolkit.getPageCount();
+    const pageCount = toolkit.getPageCount();
     if (pageCount < 1) throw new Error('No engraving pages');
+    const firstPageSvg = previewShown ? sheet.innerHTML : toolkit.renderToSVG(1);
+    buildPages(pageCount, firstPageSvg);
     engraved = true;
-    render(1);
     state.hidden = true;
-    pages.hidden = pageCount === 1;
-    next.disabled = page === pageCount;
     if (!previewShown) {
       notify('loaded');
-      const preview = JSON.stringify({ version: previewVersion, svg: sheet.innerHTML, pageCount });
+      const preview = JSON.stringify({ version: previewVersion, svg: firstPageSvg, pageCount });
       if (preview.length <= 2 * 1024 * 1024) {
         for (let offset = 0; offset < preview.length;) {
           let end = Math.min(offset + 24 * 1024, preview.length);
@@ -209,7 +234,10 @@ function engrave() {
     }
     const currentPosition = position;
     position = -1;
-    if (currentPosition >= 0) progress(currentPosition);
+    if (currentPosition >= 0) {
+      focusNote = null;
+      progress(currentPosition);
+    }
     notify('engraved');
   } catch (_) {
     showError('engraving');
@@ -220,8 +248,37 @@ function children(element, name) {
   return Array.from(element.children).filter(child => child.localName === name);
 }
 
+function followCurrentNote(force = false) {
+  if (!focusNote) {
+    if (force) sheet.scrollTop = 0;
+    return;
+  }
+  let element = document.getElementById(focusNote.id);
+  if (!element && engraved) {
+    renderPage(toolkit.getPageWithElement(focusNote.id));
+    element = document.getElementById(focusNote.id);
+  }
+  if (!element) return;
+  const note = element.getBoundingClientRect();
+  const viewport = sheet.getBoundingClientRect();
+  if (force || note.top < viewport.top || note.bottom > viewport.bottom) {
+    sheet.scrollTop += note.top + note.height / 2 - viewport.top - viewport.height / 2;
+  }
+}
+
+function highlightActive() {
+  const current = new Set(activeNotes.map(note => document.getElementById(note.id)).filter(Boolean));
+  for (const element of highlighted) {
+    if (!current.has(element)) element.classList.remove('active-note');
+  }
+  for (const element of current) {
+    if (!highlighted.has(element)) element.classList.add('active-note');
+  }
+  highlighted = current;
+}
+
 function progress(seconds) {
-  if (!pageCount || position === seconds) return;
+  if ((!engraved && !previewShown) || position === seconds) return;
   position = seconds;
   let lo = 0;
   let hi = latestEnd.length;
@@ -230,32 +287,17 @@ function progress(seconds) {
     if (latestEnd[mid] <= seconds) lo = mid + 1;
     else hi = mid;
   }
-  const active = [];
-  for (let i = lo; i < notes.length && notes[i].start <= seconds; i++) {
-    if (notes[i].end > seconds) active.push(notes[i]);
+  activeNotes = [];
+  let end = lo;
+  for (; end < notes.length && notes[end].start <= seconds; end++) {
+    if (notes[end].end > seconds) activeNotes.push(notes[end]);
   }
-  const latestStart = active[active.length - 1]?.start;
-  const focus = followPlayback ? active.find(note => note.start === latestStart) : active[0];
-  const target = focus && (document.getElementById(focus.id) ? page :
-    engraved ? toolkit.getPageWithElement(focus.id) : 0);
-  if (target && target !== (followPlayback ? page : followedPage)) render(target);
-  followedPage = target;
-  const current = new Set(active.map(note => document.getElementById(note.id)).filter(Boolean));
-  for (const element of highlighted) {
-    if (!current.has(element)) element.classList.remove('active-note');
-  }
-  for (const element of current) {
-    if (!highlighted.has(element)) element.classList.add('active-note');
-  }
-  const focusElement = followPlayback && focus && document.getElementById(focus.id);
-  if (focusElement && !highlighted.has(focusElement)) {
-    const note = focusElement.getBoundingClientRect();
-    const viewport = sheet.getBoundingClientRect();
-    if (note.top < viewport.top || note.bottom > viewport.bottom) {
-      focusElement.scrollIntoView({ block: 'center', inline: 'nearest' });
-    }
-  }
-  highlighted = current;
+  const latestStart = activeNotes[activeNotes.length - 1]?.start;
+  const focus = activeNotes.find(note => note.start === latestStart) ?? notes[end - 1] ?? notes[0];
+  const focusChanged = focus?.id !== focusNote?.id;
+  focusNote = focus;
+  if (!browsing && focusChanged) followCurrentNote();
+  highlightActive();
 }
 
 window.HarmoniaScore = { append, load, progress };

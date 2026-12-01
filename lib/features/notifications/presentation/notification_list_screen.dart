@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../../app/widgets/harmonia_refresh_indicator.dart';
 import '../../../app/router/role_routes.dart';
 import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/app_spacing.dart';
 import '../../../app/widgets/app_page_header.dart';
 import '../../../app/widgets/harmonia_svg_art.dart';
 import '../../../app/widgets/member_choir_visuals.dart';
@@ -125,7 +126,7 @@ class _NotificationListScreenState
       builder: (context) => SafeArea(
         top: false,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          padding: AppSpacing.pageInsets.copyWith(top: 0),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -279,7 +280,10 @@ class _NotificationListScreenState
               preferredSize: const Size.fromHeight(44),
               child: Container(
                 width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                padding: AppSpacing.pageInsets.copyWith(
+                  top: 4,
+                  bottom: AppSpacing.itemGap,
+                ),
                 child: Row(
                   spacing: 8,
                   children: [
@@ -572,7 +576,7 @@ class _NotificationListScreenState
                 ),
                 itemCount: state.items.length + (state.isLoadingMore ? 1 : 0),
                 separatorBuilder: (context, index) =>
-                    const SizedBox(height: 16),
+                    const SizedBox(height: AppSpacing.itemGap),
                 itemBuilder: (context, index) {
                   if (index == state.items.length) {
                     return const Padding(

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../app/widgets/harmonia_logo.dart';
 import '../../../app/widgets/harmonia_svg_art.dart';
@@ -155,19 +156,30 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
     const white = Colors.white;
     final titleScale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    final availableHeight =
+        MediaQuery.sizeOf(context).height -
+        MediaQuery.paddingOf(context).vertical -
+        MediaQuery.viewInsetsOf(context).bottom;
+    final textGrowth = (titleScale - 1).clamp(0.0, 1.5);
+    final errorRoom = auth.errorMessage == null ? 0.0 : 64.0;
+    final extraGap =
+        ((availableHeight - 640 - 260 * textGrowth - errorRoom) / 6).clamp(
+          0.0,
+          24.0,
+        );
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
         backgroundColor: AppColors.background,
-        body: AntiphonaryBackground(
+        body: SizedBox.expand(
           child: Stack(
             children: [
               Positioned(
                 top: 0,
                 left: 0,
                 right: 0,
-                height: 294 + 100 * (titleScale - 1).clamp(0.0, 1.5),
+                height: 294 + 100 * textGrowth + 3 * extraGap,
                 child: const DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
@@ -189,7 +201,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 child: Align(
                   alignment: Alignment.topCenter,
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                    padding: AppSpacing.pageInsets.copyWith(
+                      top: AppSpacing.itemGap + extraGap,
+                    ),
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 450),
                       child: Column(
@@ -221,7 +235,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ),
                             ),
                           ),
-                          const SizedBox(height: 12),
+                          SizedBox(height: 12 + extraGap / 2),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
@@ -241,7 +255,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 14),
+                          SizedBox(height: 14 + extraGap / 2),
                           Text(
                             'Chào mừng trở lại!',
                             textAlign: TextAlign.center,
@@ -259,7 +273,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               color: AppColors.onPrimaryContainer,
                             ),
                           ),
-                          const SizedBox(height: 20),
+                          SizedBox(height: 20 + extraGap),
                           StitchEntrance(
                             child: DecoratedBox(
                               decoration: BoxDecoration(
@@ -274,7 +288,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 ],
                               ),
                               child: Padding(
-                                padding: const EdgeInsets.all(20),
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                  vertical: 20 + extraGap / 2,
+                                ),
                                 child: Theme(
                                   data: Theme.of(context)
                                       .copyWith(textTheme: type),
@@ -330,9 +347,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                           },
                                           onChanged: _clearError,
                                         ),
-                                        const SizedBox(height: 15),
+                                        const SizedBox(
+                                          height: AppSpacing.sectionGap,
+                                        ),
                                         Text(
-                                          'MẬT KHẨU TRUY CẬP',
+                                          'MẬT KHẨU',
                                           style: type.labelMedium,
                                         ),
                                         const SizedBox(height: 6),
@@ -468,7 +487,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ),
                             ),
                           ),
-                          const SizedBox(height: 20),
+                          SizedBox(height: 12 + extraGap / 4),
                           Text(
                             'Tài khoản do quản trị viên giáo xứ xét duyệt và cấp.',
                             textAlign: TextAlign.center,
@@ -485,6 +504,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               TextButton(
                                 onPressed: _openSupportEmail,
                                 style: TextButton.styleFrom(
+                                  minimumSize: const Size(0, 44),
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 6,
                                   ),
@@ -496,6 +518,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 child: const Text(_supportEmail),
                               ),
                             ],
+                          ),
+                          const SizedBox(
+                            height: 76,
+                            child: AntiphonaryBackground(
+                              patternHeight: 108,
+                              child: SizedBox.expand(),
+                            ),
                           ),
                         ],
                       ),

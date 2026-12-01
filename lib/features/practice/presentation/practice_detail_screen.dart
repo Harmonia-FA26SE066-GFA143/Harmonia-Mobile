@@ -11,6 +11,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:record/record.dart';
 
 import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/app_spacing.dart';
 import '../../../app/widgets/app_page_header.dart';
 import '../../../app/widgets/harmonia_blocking_progress.dart';
 import '../../../app/widgets/harmonia_svg_art.dart';
@@ -969,7 +970,7 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
             body: SafeArea(
               child: AntiphonaryBackground(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
+                  padding: AppSpacing.pageInsets,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

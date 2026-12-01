@@ -82,7 +82,7 @@ App mặc định kết nối **Harmonia Azure** và dùng tài khoản thật �
 | `NOTIFICATION_HUB_URL` | Ghi đè URL SignalR khi môi trường yêu cầu. Mặc định dùng origin của API và đường dẫn `/hubs/notifications`. |
 | `API_KEY` | Biến dự phòng trong mẫu cấu hình. Để trống cho các luồng hiện tại. |
 
-Để bật Google Sign-In, truyền `--dart-define=GOOGLE_CLIENT_ID=YOUR_WEB_OAUTH_CLIENT_ID`. Cấu hình OAuth Android cần khớp package `com.harmonia.mobile.harmonia_mobile` và SHA-1 của bản ký. Client Secret thuộc cấu hình phía máy chủ.
+Google Sign-In dùng Web OAuth Client ID mặc định trong [AppEnv](lib/app/app_env.dart). Khi cần dùng Client ID khác mà backend chấp nhận, truyền `--dart-define=GOOGLE_CLIENT_ID=YOUR_WEB_OAUTH_CLIENT_ID`. Cấu hình OAuth Android cần khớp package `com.harmonia.mobile.harmonia_mobile` và SHA-1 của bản ký. Client Secret thuộc cấu hình phía máy chủ.
 
 Nếu được chỉ định dùng backend local thật ở cổng `5259`, Android Emulator truy cập qua `--dart-define=API_BASE_URL=http://10.0.2.2:5259`. Thiết bị thật cần địa chỉ máy chủ mà thiết bị truy cập được.
 

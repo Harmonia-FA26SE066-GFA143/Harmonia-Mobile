@@ -82,6 +82,62 @@ void main() {
   );
 
   testWidgets(
+    'LoginScreen distributes vertical space and keeps the form reachable with the keyboard',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(375, 650);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const LoginScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final welcome = find.text('Chào mừng trở lại!');
+      final email = find.byType(TextField).first;
+      final support = find.text('Cần hỗ trợ, liên hệ');
+      final accountHelp = find.textContaining('Tài khoản do quản trị viên');
+      final musicPattern = find.byType(AntiphonaryBackground);
+      final compactFormTop = tester.getTopLeft(email).dy;
+      final compactWelcomeTop = tester.getTopLeft(welcome).dy;
+      final compactSupportTop = tester.getTopLeft(support).dy;
+
+      tester.view.physicalSize = const Size(375, 850);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(welcome).dy, greaterThan(compactWelcomeTop));
+      expect(tester.getTopLeft(email).dy, greaterThan(compactFormTop));
+      expect(
+        tester.getTopLeft(support).dy,
+        greaterThan(compactSupportTop + 80),
+      );
+      expect(support.hitTestable(), findsOneWidget);
+      expect(find.text('MẬT KHẨU'), findsOneWidget);
+      expect(find.text('MẬT KHẨU TRUY CẬP'), findsNothing);
+      expect(
+        tester.getTopLeft(support).dy - tester.getBottomLeft(accountHelp).dy,
+        lessThan(20),
+      );
+      expect(
+        tester.getTopLeft(musicPattern).dy,
+        greaterThan(tester.getBottomLeft(support).dy),
+      );
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+      await tester.pumpAndSettle();
+      final signIn = find.widgetWithText(ElevatedButton, 'Đăng nhập');
+      await tester.ensureVisible(signIn);
+      await tester.pumpAndSettle();
+      expect(signIn.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'AntiphonaryBackground allows scroll and interaction underneath',
     (tester) async {
       var tapped = false;

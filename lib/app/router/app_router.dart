@@ -235,15 +235,23 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             navigatorKey: _shellNavigatorPractice,
             routes: [
               GoRoute(
-                path: '/practice',
+                path: workspacePath(MobileRole.choirMember),
                 builder: (context, state) => const PracticeListScreen(),
               ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
               GoRoute(
-                path: '/manage',
+                path: workspacePath(MobileRole.choirDirector),
                 builder: (context, state) => const StaffChoirsScreen(),
               ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
               GoRoute(
-                path: '/approvals',
+                path: workspacePath(MobileRole.parishPriest),
                 builder: (context, state) => const StaffApprovalsScreen(),
               ),
             ],

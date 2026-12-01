@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../../app/widgets/harmonia_refresh_indicator.dart';
 import '../../../app/router/role_routes.dart';
 import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/app_spacing.dart';
 import '../../../app/widgets/app_page_header.dart';
 import '../../../app/widgets/harmonia_svg_art.dart';
 import '../../../core/di/core_providers.dart';
@@ -1056,9 +1057,6 @@ class _SongListReviewState extends ConsumerState<_SongListReview> {
             runSpacing: 6,
             children: [
               OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.statusWarning,
-                ),
                 onPressed: disabled
                     ? null
                     : () => _review('RequestRevision', 'Yêu cầu chỉnh sửa'),
@@ -1350,7 +1348,7 @@ class _StaffPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final list = ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(16),
+      padding: AppSpacing.pageInsets,
       children: children,
     );
     return Scaffold(

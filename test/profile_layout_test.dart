@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:harmonia_mobile/app/widgets/member_choir_visuals.dart';
 import 'package:harmonia_mobile/core/di/core_providers.dart';
 import 'package:harmonia_mobile/core/session/session_manager.dart';
 import 'package:harmonia_mobile/core/storage/secure_storage_service.dart';
@@ -14,6 +16,51 @@ import 'package:harmonia_mobile/features/profile/presentation/profile_screen.dar
 import 'support/fake_profile_repository.dart';
 
 void main() {
+  testWidgets('paired dialog actions fit a narrow screen', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  actions: [
+                    MemberChoirStyle.pairedActions(
+                      cancel: TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Hủy'),
+                      ),
+                      confirm: FilledButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Lưu thông tin'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              child: const Text('Chỉnh sửa'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Chỉnh sửa'));
+    await tester.pumpAndSettle();
+
+    final cancel = tester.getRect(find.widgetWithText(TextButton, 'Hủy'));
+    final confirm = tester.getRect(find.byType(FilledButton));
+    expect(confirm.top, greaterThan(cancel.bottom));
+    expect(confirm.left, cancel.left);
+    expect(confirm.width, cancel.width);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('profile sections fit a narrow layout with larger text', (
     tester,
   ) async {
@@ -27,6 +74,7 @@ void main() {
     await session.markAuthenticated(role: 'ChoirMember');
     addTearDown(session.dispose);
     var requestedPracticeRepository = false;
+    const email = 'a-very-long-profile-address@example.test';
 
     await tester.pumpWidget(
       ProviderScope(
@@ -34,7 +82,10 @@ void main() {
           sessionManagerProvider.overrideWithValue(session),
           profileRepositoryProvider.overrideWithValue(
             MockProfileRepositoryImpl(
-              profile: MockProfileData.profileWithChoirs,
+              profile: MemberProfileDto.fromJson({
+                ...MockProfileData.profileWithChoirs.toJson(),
+                'email': email,
+              }),
             ),
           ),
           practiceRepositoryProvider.overrideWith((ref) {
@@ -58,6 +109,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
+
+    final emailText = find.text(email);
+    final emailParagraph = tester.renderObject<RenderParagraph>(emailText);
+    expect(emailParagraph.maxLines, 1);
+    expect(emailParagraph.didExceedMaxLines, isTrue);
+    expect(emailParagraph.overflow, TextOverflow.ellipsis);
+    await tester.longPress(emailText);
+    await tester.pumpAndSettle();
+    expect(find.text(email), findsNWidgets(2));
 
     expect(find.text('Ca đoàn'), findsOneWidget);
     expect(find.text(MockProfileData.choirNames.join(' · ')), findsOneWidget);
@@ -86,7 +146,7 @@ void main() {
       expect(tester.getTopLeft(find.text(label)).dy, greaterThan(settingsTop));
     }
     expect(find.text('Sao chép mã hồ sơ ca viên'), findsNothing);
-    expect(find.widgetWithText(OutlinedButton, 'Đăng xuất'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Đăng xuất'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

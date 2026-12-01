@@ -8,72 +8,41 @@ import '../../features/notifications/presentation/notification_notifier.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 import '../widgets/member_choir_visuals.dart';
+import 'role_routes.dart';
 
 class MainNavigationShell extends ConsumerWidget {
   final StatefulNavigationShell navigationShell;
 
   const MainNavigationShell({super.key, required this.navigationShell});
 
-  void _onTap(int tabIndex, MobileRole? role) {
-    final branchIndex = (role == MobileRole.choirMember)
-        ? switch (tabIndex) {
-            0 => 0, // /home
-            1 => 1, // /calendar
-            2 => 2, // /music-library
-            3 => 3, // /practice
-            4 => 5, // /profile
-            _ => 0,
-          }
-        : switch (tabIndex) {
-            0 => 0, // /home
-            1 => 1, // /calendar
-            2 => 3, // /manage hoặc /approvals
-            3 => 4, // /notifications
-            4 => 5, // /profile
-            _ => 0,
-          };
-
-    navigationShell.goBranch(
-      branchIndex,
-      initialLocation: branchIndex == navigationShell.currentIndex,
-    );
-  }
-
-  int _selectedIndex(int branchIndex, MobileRole? role) {
-    if (role == MobileRole.choirMember) {
-      return switch (branchIndex) {
-        0 => 0, // /home
-        1 => 1, // /calendar
-        2 => 2, // /music-library
-        3 => 3, // /practice
-        5 => 4, // /profile
-        _ => 0,
-      };
-    } else {
-      return switch (branchIndex) {
-        0 => 0, // /home
-        1 => 1, // /calendar
-        3 => 2, // /manage hoặc /approvals
-        4 => 3, // /notifications
-        5 => 4, // /profile
-        _ => 0,
-      };
-    }
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final role = ref.watch(sessionManagerProvider.select((s) => s.role));
     final notificationState = ref.watch(notificationNotifierProvider);
     final isChoirMember = role == MobileRole.choirMember;
+    final tabPaths = [
+      '/home',
+      '/calendar',
+      if (isChoirMember) '/music-library',
+      if (role != null) workspacePath(role) else '/home',
+      if (!isChoirMember) '/notifications',
+      '/profile',
+    ];
+    final branchPaths = [
+      for (final branch in navigationShell.route.branches)
+        branch.initialLocation ?? branch.defaultRoute?.path,
+    ];
+    final currentPath = branchPaths[navigationShell.currentIndex];
+    final tabIndex = currentPath == null ? -1 : tabPaths.indexOf(currentPath);
 
     // For choir members, notifications screen is accessed via header bell, hide bottom bar
     final isMemberNotifications =
-        isChoirMember && navigationShell.currentIndex == 4;
+        isChoirMember && currentPath == '/notifications';
 
-    final isMemberHome = isChoirMember && navigationShell.currentIndex == 0;
-    final memberChoirScreen = isChoirMember && navigationShell.currentIndex < 4;
-    final flat = isChoirMember || navigationShell.currentIndex >= 2;
+    final isMemberHome = isChoirMember && currentPath == '/home';
+    final memberChoirScreen = isChoirMember && tabIndex >= 0 && tabIndex < 4;
+    final flat =
+        isChoirMember || (currentPath != '/home' && currentPath != '/calendar');
     final radius = BorderRadius.circular(flat ? 0 : 32);
     final activeColor = isMemberHome
         ? MemberChoirStyle.accent
@@ -166,11 +135,17 @@ class MainNavigationShell extends ConsumerWidget {
                         : navigationTheme,
                     child: NavigationBar(
                       height: flat ? 68 : 76,
-                      selectedIndex: _selectedIndex(
-                        navigationShell.currentIndex,
-                        role,
-                      ),
-                      onDestinationSelected: (index) => _onTap(index, role),
+                      selectedIndex: tabIndex < 0 ? 0 : tabIndex,
+                      onDestinationSelected: (index) {
+                        final branchIndex = branchPaths.indexOf(
+                          tabPaths[index],
+                        );
+                        navigationShell.goBranch(
+                          branchIndex,
+                          initialLocation:
+                              branchIndex == navigationShell.currentIndex,
+                        );
+                      },
                       backgroundColor: AppColors.surface,
                       surfaceTintColor: Colors.transparent,
                       indicatorColor: memberChoirScreen

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'app_colors.dart';
+import 'app_spacing.dart';
 import 'app_typography.dart';
 
 class AppTheme {
@@ -222,9 +223,11 @@ class AppTheme {
         space: 1,
       ),
       listTileTheme: ListTileThemeData(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-        minVerticalPadding: 12,
-        horizontalTitleGap: 14,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.pageGutter,
+        ),
+        minVerticalPadding: AppSpacing.itemGap,
+        horizontalTitleGap: AppSpacing.itemGap,
         iconColor: AppColors.primary,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       ),

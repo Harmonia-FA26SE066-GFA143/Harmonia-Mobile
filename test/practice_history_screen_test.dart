@@ -130,6 +130,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Chúa nhật XXVI Thường niên'), findsOneWidget);
     expect(find.text('Mùa phụng vụ'), findsOneWidget);
+    expect(find.text('27/09/2026'), findsOneWidget);
+    expect(find.text('Phản hồi: Đã xác nhận'), findsOneWidget);
+    final untitledEvent = find.text('Sự kiện phụng vụ');
+    await tester.ensureVisible(untitledEvent);
+    final untitledCard = find.ancestor(
+      of: untitledEvent,
+      matching: find.byType(Card),
+    );
+    for (final label in [
+      '20/09/2026',
+      'Phản hồi: Chưa phản hồi',
+      '0/1',
+      'Chưa có bài tập',
+    ]) {
+      expect(
+        find.descendant(of: untitledCard, matching: find.text(label)),
+        findsOneWidget,
+      );
+    }
+    await tester.ensureVisible(find.text('Chúa nhật XXVI Thường niên'));
 
     await tester.tap(find.text('Bản thu'));
     await tester.pumpAndSettle();

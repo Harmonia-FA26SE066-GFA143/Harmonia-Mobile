@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_pdfview/flutter_pdfview.dart';
 
@@ -13,6 +15,7 @@ class MaterialPdfReader extends StatefulWidget {
     required this.busy,
     required this.onPageChanged,
     required this.onReload,
+    this.scrollVertically = false,
   });
 
   final String filePath;
@@ -20,6 +23,7 @@ class MaterialPdfReader extends StatefulWidget {
   final bool busy;
   final ValueChanged<int> onPageChanged;
   final VoidCallback onReload;
+  final bool scrollVertically;
 
   @override
   State<MaterialPdfReader> createState() => _MaterialPdfReaderState();
@@ -48,54 +52,72 @@ class _MaterialPdfReaderState extends State<MaterialPdfReader> {
   @override
   Widget build(BuildContext context) {
     final pageCount = _pages;
+    final capturePdfGestures = widget.scrollVertically && (pageCount ?? 0) > 1;
     return Column(
       children: [
-        Material(
-          color: MemberChoirStyle.paper,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              IconButton(
-                tooltip: 'Trang trước',
-                onPressed: _turning || _controller == null || _page <= 0
-                    ? null
-                    : () => _goToPage(_page - 1),
-                icon: const Icon(Icons.chevron_left_rounded),
-              ),
-              Flexible(
-                child: Text(
-                  pageCount == null
-                      ? 'Trang ${_page + 1}'
-                      : 'Trang ${_page + 1} / $pageCount',
-                  style: AppTypography.labelLarge,
-                  textAlign: TextAlign.center,
+        if (!widget.scrollVertically) ...[
+          Material(
+            color: MemberChoirStyle.paper,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(
+                  tooltip: 'Trang trước',
+                  onPressed: _turning || _controller == null || _page <= 0
+                      ? null
+                      : () => _goToPage(_page - 1),
+                  icon: const Icon(Icons.chevron_left_rounded),
                 ),
-              ),
-              IconButton(
-                tooltip: 'Trang sau',
-                onPressed:
-                    _turning ||
-                        _controller == null ||
-                        pageCount == null ||
-                        _page + 1 >= pageCount
-                    ? null
-                    : () => _goToPage(_page + 1),
-                icon: const Icon(Icons.chevron_right_rounded),
-              ),
-            ],
+                Flexible(
+                  child: Text(
+                    pageCount == null
+                        ? 'Trang ${_page + 1}'
+                        : 'Trang ${_page + 1} / $pageCount',
+                    style: AppTypography.labelLarge,
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Trang sau',
+                  onPressed:
+                      _turning ||
+                          _controller == null ||
+                          pageCount == null ||
+                          _page + 1 >= pageCount
+                      ? null
+                      : () => _goToPage(_page + 1),
+                  icon: const Icon(Icons.chevron_right_rounded),
+                ),
+              ],
+            ),
           ),
-        ),
-        const Divider(height: 1),
+          const Divider(height: 1),
+        ],
         Expanded(
           child: PDFView(
+            // Android's platform-view surface keeps its initial recognizers.
+            key: ValueKey(capturePdfGestures),
             filePath: widget.filePath,
             defaultPage: widget.initialPage,
-            swipeHorizontal: true,
-            onViewCreated: (controller) {
-              if (mounted) setState(() => _controller = controller);
-            },
+            swipeHorizontal: !widget.scrollVertically,
+            fitPolicy: widget.scrollVertically
+                ? FitPolicy.BOTH
+                : FitPolicy.WIDTH,
+            autoSpacing: !widget.scrollVertically,
+            pageFling: !widget.scrollVertically,
+            pageSnap: !widget.scrollVertically,
+            gestureRecognizers: capturePdfGestures
+                ? {Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new)}
+                : null,
+            onViewCreated: widget.scrollVertically
+                ? null
+                : (controller) {
+                    if (mounted) setState(() => _controller = controller);
+                  },
             onRender: (pages) {
-              if (mounted) setState(() => _pages = pages);
+              if (mounted && pages != null && pages != _pages) {
+                setState(() => _pages = pages);
+              }
             },
             onPageChanged: (page, pages) {
               if (!mounted || page == null) return;

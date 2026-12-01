@@ -17,6 +17,7 @@ import 'package:harmonia_mobile/features/home/presentation/home_screen.dart';
 import 'package:harmonia_mobile/features/notifications/data/notification_dto.dart';
 import 'package:harmonia_mobile/features/notifications/data/notification_repository.dart';
 import 'package:harmonia_mobile/features/notifications/presentation/notification_notifier.dart';
+import 'package:harmonia_mobile/features/practice/data/practice_models.dart';
 import 'package:harmonia_mobile/features/practice/data/practice_repository.dart';
 import 'package:harmonia_mobile/features/profile/data/profile_repository.dart';
 
@@ -28,10 +29,16 @@ class _TestCalendarRepository extends MockCalendarRepositoryImpl {
   _TestCalendarRepository({
     this.failRehearsals = false,
     this.failSettings = false,
+    this.events,
   });
 
   final bool failRehearsals;
   final bool failSettings;
+  List<LiturgicalEvent>? events;
+
+  @override
+  Future<List<LiturgicalEvent>> getEvents() async =>
+      events ?? await super.getEvents();
 
   @override
   Future<PublicAppSettings> getPublicSettings() async {
@@ -47,6 +54,27 @@ class _TestCalendarRepository extends MockCalendarRepositoryImpl {
     if (failRehearsals) throw const NetworkException();
     return super.getRehearsals(fromDate: fromDate, toDate: toDate);
   }
+}
+
+class _HomePracticeRepository extends MockPracticeRepositoryImpl {
+  List<PracticeAssignment> assignments = [];
+
+  @override
+  Future<PagedList<PracticeAssignment>> getAssignmentsPaged({
+    bool? isOpen,
+    String? status,
+    bool? hasSubmission,
+    int pageNumber = 1,
+    int pageSize = 50,
+  }) async => PagedList(
+    items: assignments,
+    pageNumber: pageNumber,
+    pageSize: pageSize,
+    totalCount: assignments.length,
+    totalPages: 1,
+    hasPreviousPage: false,
+    hasNextPage: false,
+  );
 }
 
 class _TestNotificationRepository implements NotificationRepository {
@@ -80,6 +108,56 @@ class _TestNotificationRepository implements NotificationRepository {
 void main() {
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
+  });
+
+  testWidgets('home skips completed tasks and hides the section when empty', (
+    tester,
+  ) async {
+    final session = SessionManager(SecureStorageService());
+    await session.markAuthenticated(role: 'ChoirMember');
+    addTearDown(session.dispose);
+    final confirmed = MockCalendarData.events.first.copyWith(canRespond: true);
+    final waiting = MockCalendarData.events[1].copyWith(canRespond: true);
+    final passed = MockPracticeData.assignments.last;
+    final pending = MockPracticeData.assignments.first;
+    final calendar = _TestCalendarRepository(events: [waiting, confirmed]);
+    final practice = _HomePracticeRepository()..assignments = [passed, pending];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sessionManagerProvider.overrideWithValue(session),
+          calendarRepositoryProvider.overrideWithValue(calendar),
+          practiceRepositoryProvider.overrideWithValue(practice),
+          profileRepositoryProvider.overrideWithValue(
+            MockProfileRepositoryImpl(),
+          ),
+          notificationRepositoryProvider.overrideWithValue(
+            _TestNotificationRepository(),
+          ),
+        ],
+        child: const MaterialApp(home: HomeScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Việc cần làm'), findsOneWidget);
+    expect(find.textContaining(waiting.title), findsWidgets);
+    expect(find.text('Đổi phản hồi'), findsNothing);
+    expect(find.text(pending.songTitle), findsOneWidget);
+    expect(find.text(passed.songTitle), findsNothing);
+
+    calendar.events = [confirmed];
+    practice.assignments = [passed];
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(HomeScreen)),
+    );
+    await container.read(calendarNotifierProvider.notifier).loadEvents();
+    await container
+        .read(practiceListNotifierProvider.notifier)
+        .loadAssignments();
+    await tester.pumpAndSettle();
+    expect(find.text('Việc cần làm'), findsNothing);
+    expect(find.text('Xác nhận tham dự'), findsNothing);
+    expect(find.text('Bài luyện tập cần nộp'), findsNothing);
   });
 
   testWidgets(

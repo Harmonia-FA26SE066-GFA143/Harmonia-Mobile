@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import '../../../app/widgets/harmonia_refresh_indicator.dart';
 import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../core/errors/error_messages.dart';
 import '../../../app/widgets/harmonia_svg_art.dart';
@@ -17,6 +18,7 @@ import '../../calendar/data/liturgical_models.dart';
 import '../../calendar/presentation/participation_prompt.dart';
 import 'home_api_sections.dart';
 import '../../notifications/presentation/notification_notifier.dart';
+import '../../practice/data/practice_models.dart';
 import '../../practice/data/practice_repository.dart';
 import '../../profile/data/profile_repository.dart';
 
@@ -186,6 +188,20 @@ class HomeScreen extends ConsumerWidget {
     final calendarState = ref.watch(calendarNotifierProvider);
     final notificationState = ref.watch(notificationNotifierProvider);
     final practiceState = ref.watch(practiceListNotifierProvider);
+    final nextEvent = calendarState.asData?.value
+        .where(
+          (event) =>
+              event.canRespond &&
+              event.participationStatus != ParticipationStatus.confirmed,
+        )
+        .firstOrNull;
+    final pendingAssignment = practiceState.asData?.value.items
+        .where(
+          (assignment) =>
+              assignment.canSubmit == true &&
+              assignment.status != PracticeStatus.passed,
+        )
+        .firstOrNull;
     final profile = ref.watch(currentMemberProfileProvider).asData?.value;
 
     final memberName = profile?.fullName.trim();
@@ -248,7 +264,7 @@ class HomeScreen extends ConsumerWidget {
                         ),
                       ),
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 24, 16, 24),
+                        padding: AppSpacing.pageInsets,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -312,7 +328,7 @@ class HomeScreen extends ConsumerWidget {
                                 ],
                               ],
                             ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: AppSpacing.itemGap),
 
                             // 1. Large Upcoming Event Card (Sacred Burgundy Stitch theme)
                             calendarState.when(
@@ -752,38 +768,28 @@ class HomeScreen extends ConsumerWidget {
                             const MemberAssignmentsCard(),
                             const SizedBox(height: 8),
 
-                            // To-do and assignments
-                            Row(
-                              spacing: 6,
-                              children: [
-                                const Icon(
-                                  Icons.assignment_turned_in_rounded,
-                                  color: MemberChoirStyle.accent,
-                                  size: 20,
-                                ),
-                                Text(
-                                  'Việc cần làm',
-                                  style: AppTypography.titleLarge.copyWith(
-                                    fontWeight: FontWeight.w700,
+                            if (nextEvent != null ||
+                                pendingAssignment != null) ...[
+                              Row(
+                                spacing: 6,
+                                children: [
+                                  const Icon(
+                                    Icons.assignment_turned_in_rounded,
+                                    color: MemberChoirStyle.accent,
+                                    size: 20,
                                   ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
+                                  Text(
+                                    'Việc cần làm',
+                                    style: AppTypography.titleLarge.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
 
-                            // Card 1: Xác nhận tham dự lễ Chúa Nhật tới
-                            calendarState.when(
-                              loading: () => const SizedBox.shrink(),
-                              error: (_, _) => const SizedBox.shrink(),
-                              data: (events) {
-                                if (events.isEmpty) {
-                                  return const SizedBox.shrink();
-                                }
-                                final nextEvent = events.length > 1
-                                    ? events[1]
-                                    : events.first;
-
-                                return Card(
+                              if (nextEvent != null)
+                                Card(
                                   child: Padding(
                                     padding: const EdgeInsets.all(14),
                                     child: Column(
@@ -844,81 +850,47 @@ class HomeScreen extends ConsumerWidget {
                                         const SizedBox(height: 12),
                                         const Divider(),
                                         const SizedBox(height: 8),
-                                        Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.spaceBetween,
-                                          children: [
-                                            Expanded(
-                                              child: nextEvent.canRespond
-                                                  ? const SizedBox.shrink()
-                                                  : Text(
-                                                      nextEvent.cannotRespondReason ==
-                                                              null
-                                                          ? 'Chưa thể phản hồi'
-                                                          : participationStatusMessage(
-                                                              nextEvent,
-                                                            ),
-                                                      style: AppTypography
-                                                          .labelSmall,
-                                                    ),
-                                            ),
-                                            Flexible(
-                                              child: ElevatedButton.icon(
-                                                onPressed: !nextEvent.canRespond
-                                                    ? null
-                                                    : () =>
-                                                          _showParticipationDialog(
-                                                            context,
-                                                            ref,
-                                                            nextEvent,
-                                                          ),
-                                                style: ElevatedButton.styleFrom(
-                                                  minimumSize: const Size(
-                                                    0,
-                                                    44,
+                                        Align(
+                                          alignment:
+                                              AlignmentDirectional.centerEnd,
+                                          child: ElevatedButton.icon(
+                                            onPressed: () =>
+                                                _showParticipationDialog(
+                                                  context,
+                                                  ref,
+                                                  nextEvent,
+                                                ),
+                                            style: ElevatedButton.styleFrom(
+                                              minimumSize: const Size(0, 44),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 10,
                                                   ),
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 10,
-                                                      ),
-                                                ),
-                                                icon: const Icon(
-                                                  Icons.reply_rounded,
-                                                  size: 16,
-                                                ),
-                                                label: Text(
-                                                  nextEvent
-                                                          .participationStatus
-                                                          .isAnswer
-                                                      ? 'Đổi phản hồi'
-                                                      : 'Phản hồi',
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                              ),
                                             ),
-                                          ],
+                                            icon: const Icon(
+                                              Icons.reply_rounded,
+                                              size: 16,
+                                            ),
+                                            label: Text(
+                                              nextEvent
+                                                      .participationStatus
+                                                      .isAnswer
+                                                  ? 'Đổi phản hồi'
+                                                  : 'Phản hồi',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
                                         ),
                                       ],
                                     ),
                                   ),
-                                );
-                              },
-                            ),
-                            const SizedBox(height: 10),
-
-                            // Card 2: Nộp bản thu âm luyện tập
-                            practiceState.when(
-                              loading: () => const SizedBox.shrink(),
-                              error: (_, _) => const SizedBox.shrink(),
-                              data: (practiceList) {
-                                final assignments = practiceList.items;
-                                if (assignments.isEmpty) {
-                                  return const SizedBox.shrink();
-                                }
-                                final pendingAssignment = assignments.first;
-                                return Card(
+                                ),
+                              if (nextEvent != null &&
+                                  pendingAssignment != null)
+                                const SizedBox(height: 10),
+                              if (pendingAssignment != null)
+                                Card(
                                   child: Padding(
                                     padding: const EdgeInsets.all(14),
                                     child: Column(
@@ -1047,10 +1019,9 @@ class HomeScreen extends ConsumerWidget {
                                       ],
                                     ),
                                   ),
-                                );
-                              },
-                            ),
-                            const SizedBox(height: 24),
+                                ),
+                              const SizedBox(height: 24),
+                            ],
 
                             // 3. Section: Lịch tập hát sắp tới
                             Row(
@@ -1088,7 +1059,6 @@ class HomeScreen extends ConsumerWidget {
                             const SizedBox(height: 8),
 
                             const UpcomingRehearsalCard(),
-                            const SizedBox(height: 20),
                           ],
                         ),
                       ),
@@ -1144,7 +1114,12 @@ class _HomeGreeting extends StatelessWidget {
         borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.pageGutter,
+          8,
+          AppSpacing.pageGutter,
+          AppSpacing.sectionGap,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

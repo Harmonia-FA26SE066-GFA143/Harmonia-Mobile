@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../../../app/widgets/harmonia_refresh_indicator.dart';
 import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/app_spacing.dart';
 import '../../../app/widgets/app_page_header.dart';
 import '../../../app/widgets/harmonia_svg_art.dart';
 import '../../../app/widgets/member_choir_visuals.dart';
@@ -145,7 +146,9 @@ class _PracticeListScreenState extends ConsumerState<PracticeListScreen> {
                   ),
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+                      padding: AppSpacing.pageInsets.copyWith(
+                        bottom: AppSpacing.itemGap,
+                      ),
                       child: _buildFilter(countsAsync.asData?.value),
                     ),
                   ),
@@ -233,13 +236,13 @@ class _PracticeListScreenState extends ConsumerState<PracticeListScreen> {
 
                       return [
                         SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                          padding: AppSpacing.pageInsets.copyWith(top: 0),
                           sliver: SliverList.separated(
                             itemCount:
                                 assignments.length +
                                 (practiceState.hasNextPage ? 1 : 0),
                             separatorBuilder: (context, index) =>
-                                const SizedBox(height: 16),
+                                const SizedBox(height: AppSpacing.itemGap),
                             itemBuilder: (context, index) {
                               if (index == assignments.length) {
                                 if (practiceState.loadMoreError != null) {
