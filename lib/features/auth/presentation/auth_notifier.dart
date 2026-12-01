@@ -243,6 +243,10 @@ class AuthNotifier extends Notifier<AuthState> {
       return false;
     } catch (_) {
       await _googleAuthService.signOut();
+      if (!ref.mounted || _activeAction != AuthAction.googleSignIn) {
+        return false;
+      }
+      _activeAction = AuthAction.none;
       state = state.copyWith(
         isLoading: false,
         errorMessage: 'Đã có lỗi xảy ra khi xác thực Google. Vui lòng thử lại.',
@@ -450,6 +454,7 @@ class AuthNotifier extends Notifier<AuthState> {
     if (_logoutInProgress) return;
     _logoutInProgress = true;
     final session = ref.read(sessionManagerProvider);
+    final googleAuthService = _googleAuthService;
     final epoch = session.sessionEpoch;
     state = state.copyWith(isLoading: true);
     try {
@@ -460,6 +465,8 @@ class AuthNotifier extends Notifier<AuthState> {
         state = const AuthState();
       }
     } finally {
+      // Clear the Google session so the next sign-in shows the account chooser.
+      await googleAuthService.signOut();
       _logoutInProgress = false;
     }
   }
@@ -468,6 +475,7 @@ class AuthNotifier extends Notifier<AuthState> {
     if (_logoutInProgress) return false;
     _logoutInProgress = true;
     final session = ref.read(sessionManagerProvider);
+    final googleAuthService = _googleAuthService;
     final epoch = session.sessionEpoch;
     state = state.copyWith(isLoading: true);
     try {
@@ -480,6 +488,7 @@ class AuthNotifier extends Notifier<AuthState> {
       state = const AuthState();
       return revoked;
     } finally {
+      await googleAuthService.signOut();
       _logoutInProgress = false;
     }
   }

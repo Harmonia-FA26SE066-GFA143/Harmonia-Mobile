@@ -84,6 +84,8 @@ App mặc định kết nối **Harmonia Azure** và dùng tài khoản thật �
 
 Google Sign-In dùng Web OAuth Client ID mặc định trong [AppEnv](lib/app/app_env.dart). Khi cần dùng Client ID khác mà backend chấp nhận, truyền `--dart-define=GOOGLE_CLIENT_ID=YOUR_WEB_OAUTH_CLIENT_ID`. Cấu hình OAuth Android cần khớp package `com.harmonia.mobile.harmonia_mobile` và SHA-1 của bản ký. Client Secret thuộc cấu hình phía máy chủ.
 
+Cả nhóm dùng chung một debug keystore để mọi máy có cùng SHA-1 đã đăng ký trên Google Cloud Console. Nhận file `harmonia-debug.keystore` từ nhóm qua kênh nội bộ và đặt tại `android/keystores/harmonia-debug.keystore`. File này bị `.gitignore` chặn; không commit lên repo vì repo công khai. Thiếu file, Gradle cảnh báo và ký bằng keystore mặc định của máy, khi đó đăng nhập Google sẽ lỗi. Kiểm tra SHA-1 bằng `cd android` rồi `./gradlew :app:signingReport`.
+
 Nếu được chỉ định dùng backend local thật ở cổng `5259`, Android Emulator truy cập qua `--dart-define=API_BASE_URL=http://10.0.2.2:5259`. Thiết bị thật cần địa chỉ máy chủ mà thiết bị truy cập được.
 
 ### Lệnh thường dùng

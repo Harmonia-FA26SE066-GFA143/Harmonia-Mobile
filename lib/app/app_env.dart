@@ -47,6 +47,6 @@ class AppEnv {
   /// and the signing keystore SHA-1 fingerprint. It is NOT passed into [googleClientId].
   static const String googleClientId = String.fromEnvironment(
     'GOOGLE_CLIENT_ID',
-    defaultValue: '242497143123-dr9ccv6af2fompb262f95qsup398gic9.apps.googleusercontent.com',
+    defaultValue: '242497143123-olbjjobae4kamfptsaiegulkv8dv8kf1.apps.googleusercontent.com',
   );
 }

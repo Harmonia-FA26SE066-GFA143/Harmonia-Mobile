@@ -1,10 +1,10 @@
-import 'package:harmonia_mobile/core/errors/app_exceptions.dart';
 import 'package:harmonia_mobile/features/auth/data/google_auth_service.dart';
 
 class MockGoogleAuthService implements GoogleAuthService {
   final String? mockToken;
   final bool shouldCancel;
-  final AppException? errorToThrow;
+  final Object? errorToThrow;
+  int signOutCount = 0;
 
   MockGoogleAuthService({
     this.mockToken = 'mock-google-id-token',
@@ -27,5 +27,7 @@ class MockGoogleAuthService implements GoogleAuthService {
   }
 
   @override
-  Future<void> signOut() async {}
+  Future<void> signOut() async {
+    signOutCount++;
+  }
 }

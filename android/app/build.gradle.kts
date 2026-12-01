@@ -29,6 +29,25 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        getByName("debug") {
+            // Team-shared debug keystore so every machine has the SHA-1 registered for Google Sign-In.
+            // Not committed (public repo); obtain it from the team and place it at this path.
+            val sharedDebugKeystore = rootProject.file("keystores/harmonia-debug.keystore")
+            if (sharedDebugKeystore.exists()) {
+                storeFile = sharedDebugKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            } else {
+                logger.warn(
+                    "Shared debug keystore not found at ${sharedDebugKeystore.path}; " +
+                        "using the machine default, Google Sign-In may fail."
+                )
+            }
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.

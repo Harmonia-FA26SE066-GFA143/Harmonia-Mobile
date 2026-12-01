@@ -131,7 +131,10 @@ void main() {
       expect(fakeApiService.loginWithGoogleCalled, false);
       final state = container.read(authNotifierProvider);
       expect(state.isLoading, false);
-      expect(state.errorMessage, 'Google chưa trả thông tin xác thực. Vui lòng thử lại.');
+      expect(
+        state.errorMessage,
+        'Google chưa trả thông tin xác thực. Vui lòng thử lại.',
+      );
       expect(sessionManager.isAuthenticated, false);
     });
 
@@ -304,5 +307,86 @@ void main() {
         'Tài khoản Google này chưa được liên kết với tài khoản Harmonia nào.',
       );
     });
+
+    test('Logout after Google Sign-In also signs out of Google', () async {
+      final fakeGoogleService = MockGoogleAuthService();
+      final storage = SecureStorageService();
+      final sessionManager = SessionManager(storage);
+      final fakeApiService =
+          FakeAuthApiService(storage: storage, sessionManager: sessionManager)
+            ..mockLoginResponse = LoginResponse(
+              accessToken: 'access-token',
+              accessTokenExpiresAt: '2026-12-31T00:00:00Z',
+              refreshToken: 'refresh-token',
+              user: UserDto(
+                id: 'member-1',
+                email: 'ca.vien@harmonia.org',
+                fullName: 'Ca Viên Test',
+                roleName: MobileRole.choirMember.wireName,
+              ),
+            );
+      final repository = AuthRepositoryImpl(
+        apiService: fakeApiService,
+        storage: storage,
+        sessionManager: sessionManager,
+      );
+      final container = ProviderContainer(
+        overrides: [
+          googleAuthServiceProvider.overrideWithValue(fakeGoogleService),
+          authRepositoryProvider.overrideWithValue(repository),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = container.read(authNotifierProvider.notifier);
+      expect(await notifier.signInWithGoogle(), true);
+      expect(fakeGoogleService.signOutCount, 0);
+
+      await notifier.logout();
+
+      expect(fakeApiService.logoutCalled, true);
+      expect(fakeGoogleService.signOutCount, 1);
+      expect(sessionManager.isAuthenticated, false);
+    });
+
+    test(
+      'Unexpected Google SDK error: loading ends with generic message',
+      () async {
+        final fakeGoogleService = MockGoogleAuthService(
+          errorToThrow: StateError('unexpected'),
+        );
+        final storage = SecureStorageService();
+        final sessionManager = SessionManager(storage);
+        final container = ProviderContainer(
+          overrides: [
+            googleAuthServiceProvider.overrideWithValue(fakeGoogleService),
+            authRepositoryProvider.overrideWithValue(
+              AuthRepositoryImpl(
+                apiService: FakeAuthApiService(
+                  storage: storage,
+                  sessionManager: sessionManager,
+                ),
+                storage: storage,
+                sessionManager: sessionManager,
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final success = await container
+            .read(authNotifierProvider.notifier)
+            .signInWithGoogle();
+
+        expect(success, false);
+        expect(fakeGoogleService.signOutCount, 1);
+        final state = container.read(authNotifierProvider);
+        expect(state.isLoading, false);
+        expect(
+          state.errorMessage,
+          'Đã có lỗi xảy ra khi xác thực Google. Vui lòng thử lại.',
+        );
+      },
+    );
   });
 }

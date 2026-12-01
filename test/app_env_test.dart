@@ -29,7 +29,7 @@ void main() {
       const override = String.fromEnvironment('GOOGLE_CLIENT_ID');
       expect(
         AppEnv.googleClientId,
-        const bool.hasEnvironment('GOOGLE_CLIENT_ID') ? override : '242497143123-dr9ccv6af2fompb262f95qsup398gic9.apps.googleusercontent.com',
+        const bool.hasEnvironment('GOOGLE_CLIENT_ID') ? override : '242497143123-olbjjobae4kamfptsaiegulkv8dv8kf1.apps.googleusercontent.com',
       );
     });
   });
