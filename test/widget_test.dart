@@ -169,6 +169,15 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(router.routeInformationProvider.value.uri.path, '/home');
       expect(find.text('Luyện tập'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(NavigationDestination, 'Luyện tập'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(router.routeInformationProvider.value.uri.path, '/practice');
+      expect(
+        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+        3,
+      );
     },
   );
 }
