@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:harmonia_mobile/app/app.dart';
-import 'package:harmonia_mobile/app/theme/app_colors.dart';
 import 'package:harmonia_mobile/app/theme/app_theme.dart';
 import 'package:harmonia_mobile/app/widgets/member_choir_visuals.dart';
 import 'package:harmonia_mobile/core/di/core_providers.dart';
@@ -13,6 +12,7 @@ import 'package:harmonia_mobile/core/storage/secure_storage_service.dart';
 import 'package:harmonia_mobile/features/calendar/data/calendar_dto.dart';
 import 'package:harmonia_mobile/features/calendar/data/calendar_repository.dart';
 import 'package:harmonia_mobile/features/calendar/data/liturgical_models.dart';
+import 'package:harmonia_mobile/features/home/presentation/home_api_sections.dart';
 import 'package:harmonia_mobile/features/home/presentation/home_screen.dart';
 import 'package:harmonia_mobile/features/notifications/data/notification_dto.dart';
 import 'package:harmonia_mobile/features/notifications/data/notification_repository.dart';
@@ -108,6 +108,44 @@ class _TestNotificationRepository implements NotificationRepository {
 void main() {
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
+  });
+
+  testWidgets('Home shows only the first two upcoming assigned events', (
+    tester,
+  ) async {
+    final session = SessionManager(SecureStorageService());
+    addTearDown(session.dispose);
+    final events = [
+      for (var day = 1; day <= 4; day++)
+        LiturgicalEvent(
+          id: 'event-$day',
+          title: 'Buổi lễ $day',
+          categoryName: '',
+          seasonName: '',
+          date: DateTime(2030, 1, day),
+          timeRange: '18:00',
+          location: '',
+          assignedVocalPart: day == 1 ? '' : 'Alto',
+          participationStatus: ParticipationStatus.unknown,
+        ),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sessionManagerProvider.overrideWithValue(session),
+          calendarRepositoryProvider.overrideWithValue(
+            _TestCalendarRepository(events: events),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: MemberAssignmentsCard())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Buổi lễ 1'), findsNothing);
+    expect(find.text('Buổi lễ 2'), findsOneWidget);
+    expect(find.text('Buổi lễ 3'), findsOneWidget);
+    expect(find.text('Buổi lễ 4'), findsNothing);
   });
 
   testWidgets('home skips completed tasks and hides the section when empty', (
@@ -302,25 +340,6 @@ void main() {
       expect(recordBtn.style?.backgroundColor, isNull);
       expect(recordBtn.style?.foregroundColor, isNull);
 
-      // 3. Music library shortcut remains tappable without the trailing arrow.
-      final libraryTile = tester.widget<ListTile>(
-        find.ancestor(
-          of: find.text('Thư viện thánh ca'),
-          matching: find.byType(ListTile),
-        ),
-      );
-      final leadingBox = libraryTile.leading! as Container;
-      final leadingDeco = leadingBox.decoration! as BoxDecoration;
-      expect(leadingDeco.color, const Color(0x33FECE57));
-      expect(
-        (leadingDeco.border! as Border).top.color,
-        const Color(0x66FECE57),
-      );
-      expect((leadingBox.child! as Icon).color, const Color(0xFF735700));
-
-      expect(libraryTile.trailing, isNull);
-      expect(libraryTile.onTap, isNotNull);
-
       // 4. Secondary TextButton ('Xem tất cả').
       final seeAllFinder = find.ancestor(
         of: find.text('Xem tất cả'),
@@ -340,13 +359,6 @@ void main() {
         textBtnTheme.backgroundColor?.resolve({WidgetState.hovered}),
         MemberChoirStyle.accent.withValues(alpha: 0.10),
       );
-
-      // 5. ListTileTheme on HomeScreen overrides AppColors.primary leak.
-      final listTileIconColor = ListTileTheme.of(
-        tester.element(find.text('Thư viện thánh ca')),
-      ).iconColor;
-      expect(listTileIconColor, const Color(0xFF76767E));
-      expect(listTileIconColor, isNot(AppColors.primary));
     },
   );
 
@@ -563,15 +575,7 @@ void main() {
     expect(find.text('Phân công'), findsOneWidget);
     expect(find.text('Của bạn'), findsNothing);
 
-    // 5. Thư viện thánh ca: Thẻ thu gọn, subtitle 1 dòng ellipsis
-    expect(find.text('Thư viện thánh ca'), findsOneWidget);
-    final subtitleFinder = find.text(
-      'Tìm bài hát, phổ nhạc và tài liệu học của bạn',
-    );
-    expect(subtitleFinder, findsOneWidget);
-    final subtitleWidget = tester.widget<Text>(subtitleFinder);
-    expect(subtitleWidget.maxLines, 1);
-    expect(subtitleWidget.overflow, TextOverflow.ellipsis);
+    expect(find.text('Thư viện thánh ca'), findsNothing);
   });
 
   testWidgets(

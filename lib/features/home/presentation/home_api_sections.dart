@@ -60,6 +60,7 @@ class MemberAssignmentsCard extends ConsumerWidget {
           data: (events) {
             final assigned = events
                 .where((event) => event.assignedVocalPart.isNotEmpty)
+                .take(2)
                 .toList();
             return Padding(
               padding: const EdgeInsets.only(bottom: 24),

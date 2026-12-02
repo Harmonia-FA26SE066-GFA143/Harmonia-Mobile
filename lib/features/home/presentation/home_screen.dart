@@ -30,9 +30,6 @@ const _stitchSoftSurface = Color(0xFFF5F2EB);
 const _stitchDisabledText = Color(0xFF45464D);
 const _stitchBadgeGold = Color(0xFFC59B27);
 const _stitchBadgeText = Color(0xFF05102B);
-const _stitchLibraryIconBg = Color(0x33FECE57);
-const _stitchLibraryIconBorder = Color(0x66FECE57);
-const _stitchLibraryIconFg = Color(0xFF735700);
 
 Color _resolveAccentButtonForeground(
   Set<WidgetState> states, {
@@ -710,59 +707,6 @@ class HomeScreen extends ConsumerWidget {
                                   ),
                                 );
                               },
-                            ),
-                            const SizedBox(height: 16),
-                            Card(
-                              color: const Color(0xFFFFFCF4),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                side: MemberChoirStyle.buttonBorder,
-                              ),
-                              child: ListTile(
-                                dense: true,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 2,
-                                ),
-                                hoverColor: MemberChoirStyle.accent.withValues(
-                                  alpha: 0.04,
-                                ),
-                                splashColor: MemberChoirStyle.accent.withValues(
-                                  alpha: 0.08,
-                                ),
-                                leading: Container(
-                                  width: 44,
-                                  height: 44,
-                                  decoration: BoxDecoration(
-                                    color: _stitchLibraryIconBg,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: _stitchLibraryIconBorder,
-                                    ),
-                                  ),
-                                  child: const Icon(
-                                    Icons.menu_book_outlined,
-                                    size: 22,
-                                    color: _stitchLibraryIconFg,
-                                  ),
-                                ),
-                                title: Text(
-                                  'Thư viện thánh ca',
-                                  style: AppTypography.titleMedium.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                    color: const Color(0xFF111C2D),
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  'Tìm bài hát, phổ nhạc và tài liệu học của bạn',
-                                  style: AppTypography.bodySmall.copyWith(
-                                    color: _stitchDisabledText,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                onTap: () => context.go('/music-library'),
-                              ),
                             ),
                             const SizedBox(height: 16),
                             const MemberAssignmentsCard(),
