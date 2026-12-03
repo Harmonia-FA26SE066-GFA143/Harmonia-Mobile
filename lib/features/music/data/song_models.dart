@@ -7,6 +7,7 @@ class SongListItem {
   final String slotName; // Nhập lễ, Đáp ca, Dâng lễ, Hiệp lễ, Tạ lễ
   final String title;
   final String composer;
+  final String lyricist;
   final String tone; // C, F, G, Dm, etc.
   final String tempo;
   final String sheetMusicUrl;
@@ -23,6 +24,7 @@ class SongListItem {
     required this.slotName,
     required this.title,
     this.composer = '',
+    this.lyricist = '',
     this.tone = '',
     this.tempo = '',
     this.sheetMusicUrl = '',
@@ -45,6 +47,7 @@ class SongListItem {
       slotName: slotName,
       title: title,
       composer: composer,
+      lyricist: lyricist,
       tone: tone,
       tempo: tempo,
       sheetMusicUrl: sheetMusicUrl,

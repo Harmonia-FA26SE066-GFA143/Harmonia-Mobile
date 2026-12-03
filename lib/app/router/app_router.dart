@@ -307,6 +307,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => MusicMaterialScreen(
           materialId: state.pathParameters['id'] ?? '',
           songId: state.uri.queryParameters['songId'] ?? '',
+          openInReadingMode: state.uri.queryParameters['read'] == '1',
         ),
       ),
       GoRoute(

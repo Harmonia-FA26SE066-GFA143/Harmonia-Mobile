@@ -28,10 +28,12 @@ import 'music_tile_icon.dart';
 class MusicMaterialScreen extends ConsumerStatefulWidget {
   final String materialId;
   final String songId;
+  final bool openInReadingMode;
   const MusicMaterialScreen({
     super.key,
     required this.materialId,
     required this.songId,
+    this.openInReadingMode = false,
   });
 
   @override
@@ -59,6 +61,22 @@ class _MusicMaterialScreenState extends ConsumerState<MusicMaterialScreen> {
 
   MaterialIdentity get _identity =>
       (materialId: widget.materialId, songId: widget.songId);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.openInReadingMode) {
+      ref.listenManual(memberMaterialProvider(_identity), (_, next) {
+        final material = next.asData?.value;
+        if (material == null) return;
+        unawaited(
+          Future<void>.microtask(() async {
+            if (mounted && _pdf == null) await _open(material);
+          }),
+        );
+      }, fireImmediately: true);
+    }
+  }
 
   AudioPlayer _audioPlayer() {
     if (_player != null) return _player!;
@@ -159,7 +177,8 @@ class _MusicMaterialScreenState extends ConsumerState<MusicMaterialScreen> {
         return;
       }
       final extension = fresh.fileName.split('.').last.toLowerCase();
-      if (fresh.materialType == MaterialType.unknown) {
+      if (fresh.materialType == MaterialType.unknown ||
+          (widget.openInReadingMode && extension != 'pdf')) {
         setState(
           () => _fileError = 'Định dạng này chưa hỗ trợ xem trong ứng dụng.',
         );
@@ -307,14 +326,17 @@ class _MusicMaterialScreenState extends ConsumerState<MusicMaterialScreen> {
     final provider = memberMaterialProvider(_identity);
     final detail = ref.watch(provider);
     final pdf = _pdf;
+    final reading = widget.openInReadingMode || _readingMode;
     final scaffold = Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppPageHeader(
         gradient: MemberChoirStyle.header,
         titleFontFamily: MemberChoirStyle.displayFont,
-        showChantMotif: !_readingMode,
-        title: Text(_readingMode ? 'Chế độ đọc nốt' : 'Tài liệu học'),
-        leading: _readingMode
+        showChantMotif: !reading,
+        title: Text(reading ? 'Chế độ đọc nốt' : 'Tài liệu học'),
+        leading: widget.openInReadingMode
+            ? const BackButton()
+            : _readingMode
             ? IconButton(
                 tooltip: 'Thoát chế độ đọc nốt',
                 icon: const Icon(Icons.fullscreen_exit_rounded),
@@ -322,7 +344,7 @@ class _MusicMaterialScreenState extends ConsumerState<MusicMaterialScreen> {
               )
             : null,
         actions: [
-          if (pdf != null && !_readingMode)
+          if (pdf != null && !reading)
             IconButton(
               tooltip: 'Đọc nốt toàn màn hình',
               icon: const Icon(Icons.fullscreen_rounded),
@@ -360,8 +382,26 @@ class _MusicMaterialScreenState extends ConsumerState<MusicMaterialScreen> {
                 ),
               );
             }
-            if (pdf != null && _readingMode) {
-              return _pdfReader(pdf, material);
+            if (reading) {
+              if (pdf != null) return _pdfReader(pdf, material);
+              final message = _fileError;
+              return Center(
+                child: message == null
+                    ? const HarmoniaNeumeSpinner()
+                    : Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(message, textAlign: TextAlign.center),
+                            TextButton(
+                              onPressed: _busy ? null : () => _open(material),
+                              child: const Text('Thử lại'),
+                            ),
+                          ],
+                        ),
+                      ),
+              );
             }
             return AntiphonaryBackground(
               enabled: pdf == null,
@@ -391,6 +431,7 @@ class _MusicMaterialScreenState extends ConsumerState<MusicMaterialScreen> {
         busy: _busy,
         onPageChanged: (page) => _pdfPage = page,
         onReload: () => _open(material),
+        scrollVertically: true,
       );
 
   Widget _materialContents(
@@ -420,13 +461,15 @@ class _MusicMaterialScreenState extends ConsumerState<MusicMaterialScreen> {
         : isAudio
         ? 'Phát audio mẫu'
         : 'Mở bản phổ';
-    final assignment = ref
-        .watch(practiceListNotifierProvider)
-        .asData
-        ?.value
-        .items
-        .where((item) => item.songId == material.songId)
-        .firstOrNull;
+    final assignment = isPdf
+        ? null
+        : ref
+              .watch(practiceListNotifierProvider)
+              .asData
+              ?.value
+              .items
+              .where((item) => item.songId == material.songId)
+              .firstOrNull;
     final progress = material.learningStatus;
     final progressFill = switch (progress) {
       LearningStatus.learned => AppColors.statusSuccessSoft,
@@ -434,120 +477,122 @@ class _MusicMaterialScreenState extends ConsumerState<MusicMaterialScreen> {
       LearningStatus.notStarted => MemberChoirStyle.paper,
     };
 
+    final progressControls = <Widget>[
+      MemberFieldLabel(
+        label: 'Tiến độ học',
+        child: DropdownButtonFormField<LearningStatus>(
+          icon: MemberChoirStyle.choiceIcon,
+          iconEnabledColor: MemberChoirStyle.wine,
+          key: ValueKey((
+            progress,
+            material.learningUpdatedAt,
+            _progressRevision,
+          )),
+          initialValue: progress,
+          isExpanded: true,
+          decoration: MemberChoirStyle.choiceDecoration(
+            InputDecoration(
+              prefixIcon: const Icon(
+                Icons.fact_check_outlined,
+                color: MemberChoirStyle.wine,
+              ),
+              filled: true,
+              fillColor: progressFill,
+            ),
+          ),
+          items: [
+            for (final status in LearningStatus.values)
+              DropdownMenuItem(
+                value: status,
+                enabled: status != LearningStatus.notStarted,
+                child: Text(status.label, overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: _saving
+              ? null
+              : (value) {
+                  if (value != null && value != progress) {
+                    _updateProgress(value);
+                  }
+                },
+        ),
+      ),
+      if (_saving) const Center(child: HarmoniaNeumeSpinner(size: 22)),
+    ];
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        StitchEntrance(
-          distance: 3,
-          child: Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 12,
-                children: [
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: MemberChoirStyle.blush,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 5,
+        if (!isPdf) ...[
+          StitchEntrance(
+            distance: 3,
+            child: Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 12,
+                  children: [
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: MemberChoirStyle.blush,
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                        child: Text(
-                          material.materialType.label,
-                          style: AppTypography.labelSmall.copyWith(
-                            color: MemberChoirStyle.wine,
-                            fontWeight: FontWeight.w700,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 5,
                           ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Text(
-                    material.title,
-                    style: AppTypography.headlineMedium.copyWith(
-                      color: MemberChoirStyle.ink,
-                      fontFamily: MemberChoirStyle.displayFont,
-                    ),
-                  ),
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 3,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: MemberChoirStyle.buttonBorder,
-                    ),
-                    tileColor: MemberChoirStyle.paper,
-                    leading: MusicTileIcon(
-                      materialType: material.materialType,
-                      size: 38,
-                    ),
-                    title: Text(
-                      material.targetSkillName?.trim().isNotEmpty == true
-                          ? material.targetSkillName!
-                          : 'Dành cho mọi ca viên',
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  MemberFieldLabel(
-                    label: 'Tiến độ học',
-                    child: DropdownButtonFormField<LearningStatus>(
-                      icon: MemberChoirStyle.choiceIcon,
-                      iconEnabledColor: MemberChoirStyle.wine,
-                      key: ValueKey((
-                        progress,
-                        material.learningUpdatedAt,
-                        _progressRevision,
-                      )),
-                      initialValue: progress,
-                      isExpanded: true,
-                      decoration: MemberChoirStyle.choiceDecoration(
-                        InputDecoration(
-                          prefixIcon: const Icon(
-                            Icons.fact_check_outlined,
-                            color: MemberChoirStyle.wine,
-                          ),
-                          filled: true,
-                          fillColor: progressFill,
-                        ),
-                      ),
-                      items: [
-                        for (final status in LearningStatus.values)
-                          DropdownMenuItem(
-                            value: status,
-                            enabled: status != LearningStatus.notStarted,
-                            child: Text(
-                              status.label,
-                              overflow: TextOverflow.ellipsis,
+                          child: Text(
+                            material.materialType.label,
+                            style: AppTypography.labelSmall.copyWith(
+                              color: MemberChoirStyle.wine,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
-                      ],
-                      onChanged: _saving
-                          ? null
-                          : (value) {
-                              if (value != null && value != progress) {
-                                _updateProgress(value);
-                              }
-                            },
+                        ),
+                      ),
                     ),
-                  ),
-                  if (_saving)
-                    const Center(child: HarmoniaNeumeSpinner(size: 22)),
-                ],
+                    Text(
+                      material.title,
+                      style: AppTypography.headlineMedium.copyWith(
+                        color: MemberChoirStyle.ink,
+                        fontFamily: MemberChoirStyle.displayFont,
+                      ),
+                    ),
+                    ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 3,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: MemberChoirStyle.buttonBorder,
+                      ),
+                      tileColor: MemberChoirStyle.paper,
+                      leading: MusicTileIcon(
+                        materialType: material.materialType,
+                        size: 38,
+                      ),
+                      title: Text(
+                        material.targetSkillName?.trim().isNotEmpty == true
+                            ? material.targetSkillName!
+                            : 'Dành cho mọi ca viên',
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    ...progressControls,
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-        const SizedBox(height: 16),
-        if (canOpen || !hasLyrics || _fileError != null)
+          const SizedBox(height: 16),
+        ],
+        if (isPdf || canOpen || !hasLyrics || _fileError != null)
           Card(
             margin: EdgeInsets.zero,
             clipBehavior: Clip.antiAlias,
@@ -573,6 +618,7 @@ class _MusicMaterialScreenState extends ConsumerState<MusicMaterialScreen> {
                         ? null
                         : Text(material.fileName),
                   ),
+                  if (isPdf) ...[const Divider(height: 1), ...progressControls],
                   if (isPdf && pdf != null)
                     SizedBox(
                       height: (MediaQuery.sizeOf(context).height * .62).clamp(
@@ -656,7 +702,7 @@ class _MusicMaterialScreenState extends ConsumerState<MusicMaterialScreen> {
               ),
             ),
           ),
-        if (hasLyrics) ...[
+        if (!isPdf && hasLyrics) ...[
           const SizedBox(height: 16),
           Card(
             margin: EdgeInsets.zero,

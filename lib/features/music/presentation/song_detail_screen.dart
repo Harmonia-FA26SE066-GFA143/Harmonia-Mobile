@@ -175,8 +175,16 @@ class SongDetailScreen extends ConsumerWidget {
                         scores: scores,
                         sheets: sheets,
                         onOpenScore: (id) => _openScore(context, id),
-                        onOpenMaterial: (id) =>
-                            _openMaterial(context, id, songId),
+                        onOpenMaterial: (id) => _openMaterial(
+                          context,
+                          id,
+                          songId,
+                          readPdf: sheets.any(
+                            (sheet) =>
+                                sheet.id == id &&
+                                sheet.fileName.toLowerCase().endsWith('.pdf'),
+                          ),
+                        ),
                       ),
                     ],
                     if (assignment != null ||
@@ -284,7 +292,14 @@ class SongDetailScreen extends ConsumerWidget {
                                     }),
                               ),
                           onPressed: sheet != null
-                              ? () => _openMaterial(context, sheet.id, songId)
+                              ? () => _openMaterial(
+                                  context,
+                                  sheet.id,
+                                  songId,
+                                  readPdf: sheet.fileName
+                                      .toLowerCase()
+                                      .endsWith('.pdf'),
+                                )
                               : () => _openScore(context, score!.id),
                           icon: Icon(
                             sheet != null
@@ -310,13 +325,17 @@ class SongDetailScreen extends ConsumerWidget {
     return Theme(data: MemberChoirStyle.theme(context), child: scaffold);
   }
 
-  static void _openMaterial(BuildContext context, String id, String songId) =>
-      context.push(
-        Uri(
-          pathSegments: ['', 'music-material', id],
-          queryParameters: {'songId': songId},
-        ).toString(),
-      );
+  static void _openMaterial(
+    BuildContext context,
+    String id,
+    String songId, {
+    bool readPdf = false,
+  }) => context.push(
+    Uri(
+      pathSegments: ['', 'music-material', id],
+      queryParameters: {'songId': songId, if (readPdf) 'read': '1'},
+    ).toString(),
+  );
 
   static void _openScore(BuildContext context, String id) =>
       context.push('/interactive-score/${Uri.encodeComponent(id)}');
@@ -344,6 +363,8 @@ class _SongOverview extends StatelessWidget {
     final facts = [
       if (song.composer.trim().isNotEmpty)
         (Icons.edit_note_rounded, 'Tác giả', song.composer.trim()),
+      if (song.lyricist.trim().isNotEmpty)
+        (Icons.lyrics_outlined, 'Lời', song.lyricist.trim()),
       if (song.tone.trim().isNotEmpty)
         (Icons.music_note_rounded, 'Điệu thức (Key)', song.tone.trim()),
       if (song.tempo.trim().isNotEmpty)
@@ -532,8 +553,6 @@ class _SongOverview extends StatelessWidget {
                                       ),
                                       Text(
                                         value,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
                                         style: AppTypography.bodySmall.copyWith(
                                           color: const Color(0xFF111C2D),
                                           fontSize: 13,

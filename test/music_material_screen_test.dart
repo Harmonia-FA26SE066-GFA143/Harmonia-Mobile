@@ -39,6 +39,9 @@ import 'package:harmonia_mobile/features/profile/data/profile_repository.dart'
     show profileRepositoryProvider;
 
 class ProgressRepository extends MockMusicRepositoryImpl {
+  ProgressRepository({this.usePdf = false});
+
+  final bool usePdf;
   final pending = Completer<void>();
   final updates = <(String, music.LearningStatus)>[];
   music.LearningStatus saved = music.LearningStatus.notStarted;
@@ -73,10 +76,14 @@ class ProgressRepository extends MockMusicRepositoryImpl {
   ) async => music.MusicMaterialDetailDto(
     id: id,
     songId: songId,
-    materialType: music.MaterialType.sheetMusic,
+    materialType: usePdf
+        ? music.MaterialType.sheetMusic
+        : music.MaterialType.sampleAudio,
     title: 'Bản nhạc B',
-    fileName: 'sheet.pdf',
-    fileUrl: 'https://example.invalid/sheet.pdf',
+    fileName: usePdf ? 'sheet.pdf' : 'sample.mp3',
+    fileUrl: usePdf
+        ? 'https://example.invalid/sheet.pdf'
+        : 'https://example.invalid/sample.mp3',
     createdAt: '2026-10-15T00:00:00Z',
     learningStatus: saved,
   );
@@ -137,6 +144,44 @@ class InteractiveScoreRepository extends MockMusicRepositoryImpl {
 }
 
 void main() {
+  testWidgets('PDF detail updates progress in the sheet music card', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final session = SessionManager(SecureStorageService());
+    await session.markAuthenticated(role: 'ChoirMember');
+    addTearDown(session.dispose);
+    final repository = ProgressRepository(usePdf: true);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sessionManagerProvider.overrideWithValue(session),
+          musicRepositoryProvider.overrideWithValue(repository),
+        ],
+        child: const MaterialApp(
+          home: MusicMaterialScreen(materialId: 'material-b', songId: 'song-a'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(Card), findsOneWidget);
+    expect(find.text('Bản phổ & đọc nốt'), findsOneWidget);
+    expect(find.text('Mở bản phổ'), findsOneWidget);
+    expect(find.text('Tiến độ học'), findsOneWidget);
+    expect(find.text('Dành cho mọi ca viên'), findsNothing);
+    await tester.tap(
+      find.byType(DropdownButtonFormField<music.LearningStatus>),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Đã thuộc').last);
+    await tester.pump();
+    expect(repository.updates, [('material-b', music.LearningStatus.learned)]);
+    repository.pending.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Đã thuộc'), findsOneWidget);
+  });
+
   testWidgets('inline PDF fits the full page and scrolls across pages', (
     tester,
   ) async {
@@ -451,6 +496,7 @@ void main() {
 
       final songRepo = _StitchSongDetailRepository();
       final practiceRepo = _StitchPracticeRepo();
+      String? readingQuery;
       final router = GoRouter(
         routes: [
           GoRoute(
@@ -466,10 +512,13 @@ void main() {
           ),
           GoRoute(
             path: '/music-material/:id',
-            builder: (_, state) => Scaffold(
-              appBar: AppBar(),
-              body: Text('Material ${state.pathParameters['id']}'),
-            ),
+            builder: (_, state) {
+              readingQuery = state.uri.queryParameters['read'];
+              return Scaffold(
+                appBar: AppBar(),
+                body: Text('Material ${state.pathParameters['id']}'),
+              );
+            },
           ),
           GoRoute(
             path: '/practice-detail/:id',
@@ -506,6 +555,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('CA ĐOÀN CECILIA'), findsOneWidget);
+      final author = tester.widget<Text>(find.text('Lm. Kim Long'));
+      expect(author.maxLines, isNull);
+      expect(find.text('Người viết lời có tên dài'), findsOneWidget);
       expect(
         find.text(
           'Chúa Chiên Lành Từ Bi Thương Xót Dân Ngài Muôn Đời Không Bao Giờ Cạn',
@@ -515,6 +567,8 @@ void main() {
       await tester.scrollUntilVisible(find.text('Trình Phát Audio Mẫu'), 180);
       await tester.pumpAndSettle();
       expect(find.text('Soprano'), findsWidgets);
+      expect(find.text('Chi tiết bản mẫu'), findsOneWidget);
+      expect(find.text('Tiến độ: Chưa học'), findsOneWidget);
       // Bass has no sampleAudio material so its audio part selector must not appear.
       expect(find.byKey(const ValueKey('audio-part-bass')), findsNothing);
 
@@ -524,6 +578,15 @@ void main() {
       await tester.tap(altoSelector);
       await tester.pumpAndSettle();
       expect(find.text('Alto'), findsOneWidget);
+      expect(find.text('Tiến độ: Cần tập thêm'), findsOneWidget);
+      final openSample = find.text('Chi tiết bản mẫu');
+      await tester.ensureVisible(openSample);
+      await tester.tap(openSample);
+      await tester.pumpAndSettle();
+      expect(find.text('Material audio-alto'), findsOneWidget);
+      expect(readingQuery, isNull);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
 
       // Scroll down to separated score, assignment, and director notes sections.
       await tester.scrollUntilVisible(find.text('Bản Phổ Tương Tác'), 220);
@@ -551,6 +614,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Score score-14'), findsOneWidget);
 
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Mở bản phổ').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Material sheet-14'), findsOneWidget);
+      expect(readingQuery, '1');
       await tester.pageBack();
       await tester.pumpAndSettle();
 
@@ -1203,6 +1273,7 @@ class _StitchSongDetailRepository extends MockMusicRepositoryImpl {
     title:
         'Chúa Chiên Lành Từ Bi Thương Xót Dân Ngài Muôn Đời Không Bao Giờ Cạn',
     composer: 'Lm. Kim Long',
+    lyricist: 'Người viết lời có tên dài',
     tone: 'Sol Trưởng (G)',
     tempo: '68 BPM',
     sheetMusicUrl: '',
@@ -1235,7 +1306,7 @@ class _StitchSongDetailRepository extends MockMusicRepositoryImpl {
       ],
     ),
     materials: const [
-      music.MusicMaterialDto(
+      music.MusicMaterialDetailDto(
         id: 'audio-sop',
         songId: 'song-stitch-14',
         materialType: music.MaterialType.sampleAudio,
@@ -1244,8 +1315,9 @@ class _StitchSongDetailRepository extends MockMusicRepositoryImpl {
         fileName: 'sop.mp3',
         fileUrl: 'https://example.invalid/sop.mp3',
         createdAt: '2026-10-10T00:00:00Z',
+        learningStatus: music.LearningStatus.notStarted,
       ),
-      music.MusicMaterialDto(
+      music.MusicMaterialDetailDto(
         id: 'audio-alto',
         songId: 'song-stitch-14',
         materialType: music.MaterialType.sampleAudio,
@@ -1254,6 +1326,7 @@ class _StitchSongDetailRepository extends MockMusicRepositoryImpl {
         fileName: 'alto.mp3',
         fileUrl: 'https://example.invalid/alto.mp3',
         createdAt: '2026-10-10T00:00:00Z',
+        learningStatus: music.LearningStatus.needsPractice,
       ),
       music.MusicMaterialDto(
         id: 'score-14',

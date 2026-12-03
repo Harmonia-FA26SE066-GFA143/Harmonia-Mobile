@@ -122,6 +122,7 @@ class MusicRepositoryImpl implements MusicRepository {
       slotName: 'Thánh ca',
       title: song.title,
       composer: song.composer ?? '',
+      lyricist: song.lyricist ?? '',
       tone: song.musicalKey ?? '',
       tempo: song.tempo ?? '',
       lyrics: song.notes ?? '',
