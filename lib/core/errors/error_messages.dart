@@ -59,8 +59,7 @@ class ErrorMessages {
         'Ca viên đã được phân công cho chương trình trùng giờ.',
     'PERSONNEL_REQUIREMENT_IN_USE':
         'Hãy gỡ phân công hiện tại trước khi bỏ nhu cầu này.',
-    'PRACTICE_REFERENCE_MISSING':
-        'Bài tập chưa có bản nhạc tham chiếu để phân tích tự động.',
+    'PRACTICE_REFERENCE_MISSING': 'Bài tập chưa có MIDI mẫu để chấm thử.',
     'PRACTICE_AUDIO_UNREADABLE':
         'Không phân tích được âm thanh. Hãy kiểm tra chất lượng bản thu.',
     'PRACTICE_SUBMISSION_SUPERSEDED':

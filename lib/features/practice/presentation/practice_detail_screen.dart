@@ -16,20 +16,19 @@ import '../../../app/widgets/app_page_header.dart';
 import '../../../app/widgets/harmonia_blocking_progress.dart';
 import '../../../app/widgets/harmonia_svg_art.dart';
 import '../../../app/widgets/member_choir_visuals.dart';
-import '../../../app/widgets/stitch_entrance.dart';
-import '../../music/data/music_dto.dart' show MaterialType;
-import '../../music/presentation/reference_audio_panel.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../core/di/core_providers.dart';
 import '../../../core/errors/app_exceptions.dart';
 import '../../../core/errors/error_messages.dart';
+import '../../music/data/music_dto.dart' show MaterialType;
+import '../../music/presentation/interactive_score_screen.dart';
 import '../../staff_workspace/data/staff_operations_api.dart';
 import '../../staff_workspace/presentation/staff_practice_screen.dart'
     show showAudioScore;
 import '../data/practice_audio_format.dart';
 import '../data/practice_models.dart';
 import '../data/practice_repository.dart';
-import 'practice_pdf_panel.dart';
+import 'practice_materials_panel.dart';
 
 class PracticeDetailScreen extends ConsumerStatefulWidget {
   final String assignmentId;
@@ -67,7 +66,8 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
   bool _isRecording = false;
   bool _isPlayingDraft = false;
   bool _isSubmitting = false;
-  bool _isScoring = false;
+  String? _scoringDraftPath;
+  bool get _isScoring => _scoringDraftPath != null;
   bool _isProcessingAction = false;
   bool _isAppActive = true;
   bool _confirmingExit = false;
@@ -80,6 +80,8 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
   String? _recordedFilePath;
   PracticeAssignment? _draftAssignment;
   final List<_PracticeRecordingDraft> _recordingDrafts = [];
+  final _practiceScoreKey = GlobalKey();
+  final _draftsKey = GlobalKey();
   String? _playingDraftPath;
   int _recordingSeconds = 0;
   final _recordingClock = Stopwatch();
@@ -469,19 +471,17 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
   }
 
   Future<void> _scoreDraft(_PracticeRecordingDraft draft) async {
-    if (_isSubmitting ||
-        _isRecording ||
-        _isProcessingAction ||
-        !_ensureCanSubmit()) {
+    if (_isSubmitting || _isRecording || _isProcessingAction) {
       return;
     }
     final api = ref.read(staffOperationsApiProvider);
     final session = ref.read(sessionManagerProvider.notifier);
     final epoch = session.sessionEpoch;
     setState(() {
-      _isScoring = true;
+      _scoringDraftPath = draft.filePath;
       _isProcessingAction = true;
     });
+    AudioScore? score;
     try {
       final file = File(draft.filePath);
       final size = await file.length();
@@ -494,15 +494,17 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
         );
       }
       if (!mounted || session.sessionEpoch != epoch) return;
-      final score = await api.scoreDraft(widget.assignmentId, draft.filePath);
-      if (mounted && session.sessionEpoch == epoch) {
-        await showAudioScore(context, score);
-      }
+      score = await api.scoreDraft(widget.assignmentId, draft.filePath);
     } catch (error) {
       if (mounted && session.sessionEpoch == epoch) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(ErrorMessages.forException(error)),
+            content: Text(
+              ErrorMessages.forException(
+                error,
+                defaultMessage: 'Không thể chấm thử bản thu. Vui lòng thử lại.',
+              ),
+            ),
             backgroundColor: AppColors.error,
           ),
         );
@@ -510,10 +512,13 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
     } finally {
       if (mounted) {
         setState(() {
-          _isScoring = false;
+          _scoringDraftPath = null;
           _isProcessingAction = false;
         });
       }
+    }
+    if (score != null && mounted && session.sessionEpoch == epoch) {
+      await showAudioScore(context, score, isMidiTrial: true);
     }
   }
 
@@ -682,10 +687,11 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
 
   Widget _buildRecordingDraftCard(
     _PracticeRecordingDraft draft,
-    PracticeAssignment assignment,
-  ) {
+    PracticeAssignment assignment, {
+    required bool canSubmit,
+  }) {
     final isPlaying = _isPlayingDraft && _playingDraftPath == draft.filePath;
-    final canSubmit = assignment.canSubmit == true;
+    final isScoringDraft = _scoringDraftPath == draft.filePath;
     final hasPreviousSubmission =
         assignment.status == PracticeStatus.submitted ||
         assignment.status == PracticeStatus.needsRevision;
@@ -797,7 +803,12 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
                 child: SizedBox(
                   height: 44,
                   child: ElevatedButton.icon(
-                    onPressed: _isSubmitting || _isScoring || !canSubmit
+                    onPressed:
+                        _isSubmitting ||
+                            _isScoring ||
+                            _isRecording ||
+                            _isProcessingAction ||
+                            !canSubmit
                         ? null
                         : () => _submitRecording(draft),
                     icon: _isSubmitting
@@ -823,24 +834,23 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
               ),
             ],
           ),
-          if (canSubmit)
-            Center(
-              child: TextButton.icon(
-                onPressed: _isSubmitting || _isRecording || _isProcessingAction
-                    ? null
-                    : () => _scoreDraft(draft),
-                icon: _isScoring
-                    ? const SizedBox.square(
-                        dimension: 16,
-                        child: HarmoniaNeumeSpinner(size: 20),
-                      )
-                    : const Icon(Icons.graphic_eq),
-                label: Text(
-                  _isScoring ? 'Đang phân tích...' : 'Thử chấm bản thu',
-                ),
-                style: TextButton.styleFrom(foregroundColor: Colors.white),
+          Center(
+            child: TextButton.icon(
+              onPressed: _isSubmitting || _isRecording || _isProcessingAction
+                  ? null
+                  : () => _scoreDraft(draft),
+              icon: isScoringDraft
+                  ? const SizedBox.square(
+                      dimension: 16,
+                      child: HarmoniaNeumeSpinner(size: 20),
+                    )
+                  : const Icon(Icons.graphic_eq),
+              label: Text(
+                isScoringDraft ? 'Đang chấm thử…' : 'Tự chấm thử bằng MIDI',
               ),
+              style: TextButton.styleFrom(foregroundColor: Colors.white),
             ),
+          ),
           if (hasPreviousSubmission && canSubmit) ...[
             const SizedBox(height: 6),
             Text(
@@ -849,6 +859,93 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
               textAlign: TextAlign.center,
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  void _reveal(GlobalKey key) {
+    final target = key.currentContext;
+    if (!mounted || target == null) return;
+    unawaited(
+      Scrollable.ensureVisible(
+        target,
+        alignment: .05,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 240),
+        curve: Curves.easeOut,
+      ),
+    );
+  }
+
+  Future<void> _finishScoreRecording() async {
+    final previousCount = _recordingDrafts.length;
+    await _stopRecording();
+    if (mounted && _isAppActive && _recordingDrafts.length > previousCount) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(_draftsKey));
+    }
+  }
+
+  Widget _buildPracticeScore(String scoreId, String? submissionLock) {
+    final canSubmit = submissionLock == null;
+    final micWarning =
+        _isRecording &&
+        _amplitudeQueried &&
+        _currentAmplitudeDb <= -50 &&
+        _recordingSeconds >= 2;
+    return Card(
+      key: _practiceScoreKey,
+      margin: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const ListTile(
+            leading: Icon(Icons.music_note_outlined),
+            title: Text('Trình phát phổ'),
+            subtitle: Text('Bản nhạc tương tác'),
+          ),
+          PracticeScorePlayer(
+            key: ValueKey(scoreId),
+            materialId: scoreId,
+            controls: (
+              clock: _isRecording ? _recordingClock : null,
+              toggleRecording: _isSubmitting || _isProcessingAction
+                  ? null
+                  : _isRecording
+                  ? _finishScoreRecording
+                  : canSubmit
+                  ? _startRecording
+                  : null,
+              blockPlayback: _isSubmitting || _isPlayingDraft || _isScoring,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: Text(
+              _isRecording
+                  ? 'Đang thu âm • ${_formatTime(_recordingSeconds)}'
+                  : submissionLock ??
+                        'Chạm micro để hát theo nốt sáng. Thu ít nhất $_minRecordingSeconds giây.',
+              textAlign: TextAlign.center,
+              style: AppTypography.bodySmall,
+            ),
+          ),
+          if (!_isRecording && _recordingDrafts.isNotEmpty)
+            TextButton.icon(
+              onPressed: () => _reveal(_draftsKey),
+              icon: const Icon(Icons.graphic_eq_rounded),
+              label: const Text('Xem bản thu'),
+            ),
+          if (micWarning)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: Text(
+                'Micro đang không nhận âm thanh. Hãy kiểm tra lại micro!',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.error),
+              ),
+            ),
         ],
       ),
     );
@@ -948,16 +1045,16 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
               loadedAssignment == null;
           final canSubmit =
               assignment.canSubmit == true && !permissionUnavailable;
-          final songId = assignment.songId;
-          final references = assignment.materials
-              .where(
-                (item) =>
-                    item.type == MaterialType.sampleAudio ||
-                    item.type == MaterialType.interactiveScore ||
-                    item.type == MaterialType.sheetMusic ||
-                    item.type == MaterialType.lyrics,
-              )
-              .toList();
+          final scoreId = assignment.materials
+              .where((item) => item.type == MaterialType.interactiveScore)
+              .firstOrNull
+              ?.id;
+          final submissionLock = canSubmit
+              ? null
+              : _submissionPermissionMessage(
+                  assignment,
+                  unavailable: permissionUnavailable,
+                );
           return Scaffold(
             backgroundColor: AppColors.background,
             appBar: const AppPageHeader(
@@ -1109,93 +1206,17 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
                       ),
                       const SizedBox(height: 20),
 
-                      if (references.isNotEmpty &&
-                          assignment.songId?.isNotEmpty == true) ...[
-                        StitchEntrance(
-                          child: Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                spacing: 6,
-                                children: [
-                                  Row(
-                                    spacing: 8,
-                                    children: [
-                                      const Icon(
-                                        Icons.tune_rounded,
-                                        color: MemberChoirStyle.wine,
-                                      ),
-                                      Expanded(
-                                        child: Text(
-                                          'Kênh đồng hành',
-                                          style: AppTypography.titleMedium,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  for (final reference in references)
-                                    ListTile(
-                                      tileColor: MemberChoirStyle.paper,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                      leading: Icon(
-                                        reference.type ==
-                                                    MaterialType.sampleAudio ||
-                                                reference.type ==
-                                                    MaterialType
-                                                        .interactiveScore
-                                            ? Icons.headphones_outlined
-                                            : Icons.menu_book_outlined,
-                                        color: MemberChoirStyle.wine,
-                                      ),
-                                      title: Text(reference.title),
-                                      subtitle: Text(reference.type.label),
-                                      onTap:
-                                          _isRecording ||
-                                              _isSubmitting ||
-                                              _isProcessingAction ||
-                                              _isPlayingDraft
-                                          ? null
-                                          : () {
-                                              if (reference.type ==
-                                                      MaterialType
-                                                          .sampleAudio ||
-                                                  reference.type ==
-                                                      MaterialType
-                                                          .interactiveScore) {
-                                                showReferenceAudio(
-                                                  context,
-                                                  songId: assignment.songId!,
-                                                  materialId: reference.id,
-                                                  title: reference.title,
-                                                  loopControls: true,
-                                                );
-                                              } else {
-                                                context.push(
-                                                  Uri(
-                                                    pathSegments: [
-                                                      '',
-                                                      'music-material',
-                                                      reference.id,
-                                                    ],
-                                                    queryParameters: {
-                                                      'songId':
-                                                          assignment.songId!,
-                                                    },
-                                                  ).toString(),
-                                                );
-                                              }
-                                            },
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                      ],
+                      PracticeMaterialsPanel(
+                        songId: assignment.songId,
+                        attachedMaterials: assignment.materials,
+                        inlineScoreId: scoreId,
+                        onOpenInlineScore: () => _reveal(_practiceScoreKey),
+                        canOpen:
+                            !_isRecording &&
+                            !_isSubmitting &&
+                            !_isProcessingAction &&
+                            !_isPlayingDraft,
+                      ),
                       if (assignment.instruction.trim().isNotEmpty) ...[
                         Card(
                           clipBehavior: Clip.antiAlias,
@@ -1231,7 +1252,7 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
                         const SizedBox(height: 14),
                       ],
 
-                      if (!canSubmit) ...[
+                      if (submissionLock != null && scoreId == null) ...[
                         Container(
                           padding: const EdgeInsets.all(20),
                           decoration: BoxDecoration(
@@ -1248,10 +1269,7 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Text(
-                                  _submissionPermissionMessage(
-                                    assignment,
-                                    unavailable: permissionUnavailable,
-                                  ),
+                                  submissionLock,
                                   style: AppTypography.bodyMedium,
                                 ),
                               ),
@@ -1261,177 +1279,174 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
                         const SizedBox(height: 20),
                       ],
 
-                      if (songId != null && songId.isNotEmpty)
-                        PracticePdfPanel(
-                          key: ValueKey(songId),
-                          songId: songId,
-                          attachedMaterialIds: [
-                            for (final material in assignment.materials)
-                              material.id,
-                          ],
-                        ),
-                      Card(
-                        margin: EdgeInsets.zero,
-                        color: MemberChoirStyle.ink,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(18),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            spacing: 12,
-                            children: [
-                              Row(
-                                spacing: 8,
-                                children: [
-                                  Icon(
-                                    Icons.circle,
-                                    size: 9,
-                                    color: _isRecording
-                                        ? const Color(0xFFFF7982)
-                                        : MemberChoirStyle.gold,
-                                  ),
-                                  Expanded(
-                                    child: Text(
-                                      _isRecording
-                                          ? 'Đang thu âm...'
-                                          : 'Phòng thu âm cá nhân',
-                                      style: AppTypography.labelLarge.copyWith(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w700,
+                      if (scoreId != null)
+                        _buildPracticeScore(scoreId, submissionLock)
+                      else
+                        Card(
+                          margin: EdgeInsets.zero,
+                          color: MemberChoirStyle.ink,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: 12,
+                              children: [
+                                Row(
+                                  spacing: 8,
+                                  children: [
+                                    Icon(
+                                      Icons.circle,
+                                      size: 9,
+                                      color: _isRecording
+                                          ? const Color(0xFFFF7982)
+                                          : MemberChoirStyle.gold,
+                                    ),
+                                    Expanded(
+                                      child: Text(
+                                        _isRecording
+                                            ? 'Đang thu âm...'
+                                            : 'Phòng thu âm cá nhân',
+                                        style: AppTypography.labelLarge
+                                            .copyWith(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.w700,
+                                            ),
                                       ),
                                     ),
-                                  ),
-                                  Text(
-                                    _formatTime(
-                                      _isRecording ? _recordingSeconds : 0,
+                                    Text(
+                                      _formatTime(
+                                        _isRecording ? _recordingSeconds : 0,
+                                      ),
+                                      style: AppTypography.tabularCounter
+                                          .copyWith(
+                                            color: Colors.white,
+                                            fontSize: 26,
+                                          ),
                                     ),
-                                    style: AppTypography.tabularCounter
-                                        .copyWith(
-                                          color: Colors.white,
-                                          fontSize: 26,
-                                        ),
-                                  ),
-                                ],
-                              ),
-                              DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: .07),
-                                  border: Border.all(
-                                    color: Colors.white54,
-                                    width: 1.2,
-                                  ),
-                                  borderRadius: BorderRadius.circular(12),
+                                  ],
                                 ),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(8),
-                                  child:
-                                      _isRecording &&
-                                          _recordingLevels.isNotEmpty
-                                      ? Semantics(
-                                          label: 'Mức tín hiệu micro',
-                                          child: SizedBox(
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: .07),
+                                    border: Border.all(
+                                      color: Colors.white54,
+                                      width: 1.2,
+                                    ),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(8),
+                                    child:
+                                        _isRecording &&
+                                            _recordingLevels.isNotEmpty
+                                        ? Semantics(
+                                            label: 'Mức tín hiệu micro',
+                                            child: SizedBox(
+                                              height: 48,
+                                              width: double.infinity,
+                                              child: CustomPaint(
+                                                painter: _RecordingLevelPainter(
+                                                  List.of(_recordingLevels),
+                                                ),
+                                              ),
+                                            ),
+                                          )
+                                        : const SizedBox(
                                             height: 48,
-                                            width: double.infinity,
-                                            child: CustomPaint(
-                                              painter: _RecordingLevelPainter(
-                                                List.of(_recordingLevels),
+                                            child: Center(
+                                              child: Icon(
+                                                Icons.graphic_eq_rounded,
+                                                color: MemberChoirStyle.gold,
                                               ),
                                             ),
                                           ),
-                                        )
-                                      : const SizedBox(
-                                          height: 48,
-                                          child: Center(
-                                            child: Icon(
-                                              Icons.graphic_eq_rounded,
-                                              color: MemberChoirStyle.gold,
-                                            ),
-                                          ),
-                                        ),
-                                ),
-                              ),
-                              if (_isRecording &&
-                                  _amplitudeQueried &&
-                                  _currentAmplitudeDb <= -50.0 &&
-                                  _recordingSeconds >= 2)
-                                Text(
-                                  'Micro đang không nhận âm thanh. Hãy kiểm tra lại micro!',
-                                  style: AppTypography.bodySmall.copyWith(
-                                    color: MemberChoirStyle.softGold,
                                   ),
-                                  textAlign: TextAlign.center,
                                 ),
-                              Center(
-                                child: Semantics(
-                                  button: true,
-                                  enabled:
-                                      !_isSubmitting &&
-                                      !_isProcessingAction &&
-                                      (_isRecording || canSubmit),
-                                  label: _isRecording
-                                      ? 'Dừng thu âm'
-                                      : 'Bắt đầu thu âm',
-                                  child: GestureDetector(
-                                    onTap: _isSubmitting || _isProcessingAction
-                                        ? null
-                                        : _isRecording
-                                        ? _stopRecording
-                                        : canSubmit
-                                        ? _startRecording
-                                        : null,
-                                    child: AnimatedContainer(
-                                      duration:
-                                          MediaQuery.disableAnimationsOf(
-                                            context,
-                                          )
-                                          ? Duration.zero
-                                          : const Duration(milliseconds: 200),
-                                      width: 78,
-                                      height: 78,
-                                      decoration: BoxDecoration(
-                                        color: _isRecording
-                                            ? MemberChoirStyle.accent
-                                            : canSubmit
-                                            ? MemberChoirStyle.wine
-                                            : AppColors.muted,
-                                        border: Border.all(
-                                          color: MemberChoirStyle.gold,
-                                          width: 2,
+                                if (_isRecording &&
+                                    _amplitudeQueried &&
+                                    _currentAmplitudeDb <= -50.0 &&
+                                    _recordingSeconds >= 2)
+                                  Text(
+                                    'Micro đang không nhận âm thanh. Hãy kiểm tra lại micro!',
+                                    style: AppTypography.bodySmall.copyWith(
+                                      color: MemberChoirStyle.softGold,
+                                    ),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                Center(
+                                  child: Semantics(
+                                    button: true,
+                                    enabled:
+                                        !_isSubmitting &&
+                                        !_isProcessingAction &&
+                                        (_isRecording || canSubmit),
+                                    label: _isRecording
+                                        ? 'Dừng thu âm'
+                                        : 'Bắt đầu thu âm',
+                                    child: GestureDetector(
+                                      onTap:
+                                          _isSubmitting || _isProcessingAction
+                                          ? null
+                                          : _isRecording
+                                          ? _stopRecording
+                                          : canSubmit
+                                          ? _startRecording
+                                          : null,
+                                      child: AnimatedContainer(
+                                        duration:
+                                            MediaQuery.disableAnimationsOf(
+                                              context,
+                                            )
+                                            ? Duration.zero
+                                            : const Duration(milliseconds: 200),
+                                        width: 78,
+                                        height: 78,
+                                        decoration: BoxDecoration(
+                                          color: _isRecording
+                                              ? MemberChoirStyle.accent
+                                              : canSubmit
+                                              ? MemberChoirStyle.wine
+                                              : AppColors.muted,
+                                          border: Border.all(
+                                            color: MemberChoirStyle.gold,
+                                            width: 2,
+                                          ),
+                                          shape: BoxShape.circle,
                                         ),
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: Icon(
-                                        _isRecording
-                                            ? Icons.stop_rounded
-                                            : Icons.mic_rounded,
-                                        color: Colors.white,
-                                        size: 36,
+                                        child: Icon(
+                                          _isRecording
+                                              ? Icons.stop_rounded
+                                              : Icons.mic_rounded,
+                                          color: Colors.white,
+                                          size: 36,
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
-                              ),
-                              Text(
-                                _isRecording
-                                    ? 'Chạm nút đỏ để dừng thu âm'
-                                    : !canSubmit
-                                    ? 'Thu âm đang tạm khóa'
-                                    : 'Thu ít nhất $_minRecordingSeconds giây, sau đó nghe lại và chọn bản để gửi',
-                                style: AppTypography.bodySmall.copyWith(
-                                  color: Colors.white70,
+                                Text(
+                                  _isRecording
+                                      ? 'Chạm nút đỏ để dừng thu âm'
+                                      : !canSubmit
+                                      ? 'Thu âm đang tạm khóa'
+                                      : 'Thu ít nhất $_minRecordingSeconds giây, sau đó nghe lại và chọn bản để gửi',
+                                  style: AppTypography.bodySmall.copyWith(
+                                    color: Colors.white70,
+                                  ),
+                                  textAlign: TextAlign.center,
                                 ),
-                                textAlign: TextAlign.center,
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
-                      ),
                       const SizedBox(height: 20),
 
                       if (_recordingDrafts.isNotEmpty) ...[
                         Card(
+                          key: _draftsKey,
                           child: Padding(
                             padding: const EdgeInsets.all(20),
                             child: Column(
@@ -1463,6 +1478,7 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
                                     child: _buildRecordingDraftCard(
                                       entry.$2,
                                       assignment,
+                                      canSubmit: canSubmit,
                                     ),
                                   ),
                                 ),
@@ -1472,7 +1488,7 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
                                         PracticeStatus.needsRevision) ...[
                                   const SizedBox(height: 12),
                                   Text(
-                                    'Gửi bản mới sẽ thay bản hiện tại làm lần nộp mới nhất; thao tác này chỉ được BE chấp nhận khi còn hạn.',
+                                    'Gửi bản mới sẽ thay bản hiện tại làm lần nộp mới nhất.',
                                     style: AppTypography.bodySmall.copyWith(
                                       color: AppColors.muted,
                                     ),

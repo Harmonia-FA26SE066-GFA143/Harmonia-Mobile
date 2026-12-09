@@ -180,26 +180,30 @@ class _ScoreEngravingState extends State<ScoreEngraving> {
     final gestures = widget.fillAvailableHeight
         ? null
         : const {Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new)};
+    final platformView = switch (defaultTargetPlatform) {
+      TargetPlatform.android => AndroidView(
+        viewType: _viewType,
+        onPlatformViewCreated: _onCreated,
+        gestureRecognizers: gestures,
+      ),
+      TargetPlatform.iOS => UiKitView(
+        viewType: _viewType,
+        onPlatformViewCreated: _onCreated,
+        gestureRecognizers: gestures,
+      ),
+      _ => null,
+    };
+    if (platformView == null) {
+      return const Center(
+        child: Text('Khuông nhạc hỗ trợ trên Android và iOS.'),
+      );
+    }
     return SizedBox(
       height: widget.fillAvailableHeight ? double.infinity : 400,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          switch (defaultTargetPlatform) {
-            TargetPlatform.android => AndroidView(
-              viewType: _viewType,
-              onPlatformViewCreated: _onCreated,
-              gestureRecognizers: gestures,
-            ),
-            TargetPlatform.iOS => UiKitView(
-              viewType: _viewType,
-              onPlatformViewCreated: _onCreated,
-              gestureRecognizers: gestures,
-            ),
-            _ => const Center(
-              child: Text('Khuông nhạc hỗ trợ trên Android và iOS.'),
-            ),
-          },
+          platformView,
           if (!_loaded) const Center(child: HarmoniaNeumeSpinner()),
         ],
       ),

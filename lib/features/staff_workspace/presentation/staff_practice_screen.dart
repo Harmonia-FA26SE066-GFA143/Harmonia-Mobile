@@ -28,31 +28,44 @@ String _status(String value) => switch (value) {
   _ => value,
 };
 
-Future<void> showAudioScore(BuildContext context, AudioScore score) =>
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Điểm tham khảo ${score.score}/100'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (score.track.isNotEmpty) Text(score.track),
-            Text('Cao độ ${score.pitch}/100'),
-            Text('Nhịp ${score.rhythm}/100'),
-            Text('Độ phủ ${score.coverage}%'),
-            const SizedBox(height: 8),
-            const Text('Kết quả phân tích tự động.'),
-          ],
+Future<void> showAudioScore(
+  BuildContext context,
+  AudioScore score, {
+  bool isMidiTrial = false,
+}) => showDialog<void>(
+  context: context,
+  builder: (context) => AlertDialog(
+    title: Text(
+      isMidiTrial
+          ? 'Kết quả chấm thử MIDI'
+          : 'Điểm tham khảo ${score.score}/100',
+    ),
+    scrollable: true,
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (isMidiTrial) Text('Điểm tham khảo ${score.score}/100'),
+        if (score.track.isNotEmpty) Text(score.track),
+        Text('Cao độ ${score.pitch}/100'),
+        Text('Nhịp ${score.rhythm}/100'),
+        Text('Độ phủ ${score.coverage}%'),
+        const SizedBox(height: 8),
+        Text(
+          isMidiTrial
+              ? 'Kết quả chỉ để tham khảo và không được lưu. Bạn vẫn có thể nghe lại hoặc nộp bản thu.'
+              : 'Kết quả phân tích tự động.',
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Đóng'),
-          ),
-        ],
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Đóng'),
       ),
-    );
+    ],
+  ),
+);
 
 class StaffSubmissionsScreen extends StatelessWidget {
   const StaffSubmissionsScreen({

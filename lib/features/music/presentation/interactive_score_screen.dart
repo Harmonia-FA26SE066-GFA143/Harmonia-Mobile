@@ -80,7 +80,7 @@ class _StaffScoresScreenState extends ConsumerState<StaffScoresScreen> {
   }
 }
 
-final _score = FutureProvider.autoDispose
+final interactiveScoreProvider = FutureProvider.autoDispose
     .family<DownloadedScore, (String, int)>((ref, key) async {
       final api = ref.watch(musicApiServiceProvider);
       final cancel = CancelToken();
@@ -122,7 +122,7 @@ class InteractiveScoreScreen extends ConsumerWidget {
     final epoch = ref.watch(
       sessionManagerProvider.select((s) => s.sessionEpoch),
     );
-    final provider = _score((id, epoch));
+    final provider = interactiveScoreProvider((id, epoch));
     final member =
         ref.watch(sessionManagerProvider.select((state) => state.role)) ==
         MobileRole.choirMember;
@@ -145,7 +145,7 @@ class InteractiveScoreScreen extends ConsumerWidget {
           backgroundColor: AppColors.background,
           appBar: AppPageHeader(
             title: const Text(
-              'Trình phát nốt',
+              'Trình phát phổ',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -168,10 +168,51 @@ class InteractiveScoreScreen extends ConsumerWidget {
   }
 }
 
+typedef PracticeScoreControls = ({
+  Stopwatch? clock,
+  Future<void> Function()? toggleRecording,
+  bool blockPlayback,
+});
+
+class PracticeScorePlayer extends ConsumerWidget {
+  const PracticeScorePlayer({
+    super.key,
+    required this.materialId,
+    required this.controls,
+  });
+
+  final String materialId;
+  final PracticeScoreControls controls;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final epoch = ref.watch(
+      sessionManagerProvider.select((session) => session.sessionEpoch),
+    );
+    final provider = interactiveScoreProvider((materialId, epoch));
+    return OpsAsync(
+      value: ref.watch(provider),
+      onRetry: () => ref.invalidate(provider),
+      data: (data) => _ScorePlayer(
+        key: ObjectKey(data),
+        data: data,
+        member: true,
+        practice: controls,
+      ),
+    );
+  }
+}
+
 class _ScorePlayer extends StatefulWidget {
-  const _ScorePlayer({super.key, required this.data, required this.member});
+  const _ScorePlayer({
+    super.key,
+    required this.data,
+    required this.member,
+    this.practice,
+  });
   final DownloadedScore data;
   final bool member;
+  final PracticeScoreControls? practice;
   @override
   State<_ScorePlayer> createState() => _ScorePlayerState();
 }
@@ -196,6 +237,11 @@ class _ScorePlayerState extends State<_ScorePlayer> {
   bool _working = false;
   bool _ready = false;
   String? _error;
+  Timer? _recordingProgress;
+
+  bool get _recording => widget.practice?.clock != null;
+  bool get _blockPlayback =>
+      _recording || widget.practice?.blockPlayback == true;
 
   double get _duration {
     final seconds = widget.data.metadata.durationSeconds;
@@ -210,18 +256,48 @@ class _ScorePlayerState extends State<_ScorePlayer> {
   void initState() {
     super.initState();
     _progress = _player.onPositionChanged.listen((value) {
-      _position.value = (value.inMilliseconds / 1000).clamp(0.0, _duration);
+      if (!_recording) {
+        _position.value = (value.inMilliseconds / 1000).clamp(0.0, _duration);
+      }
     });
-    _completed = _player.onPlayerComplete.listen((_) => _position.value = 0);
+    _completed = _player.onPlayerComplete.listen((_) {
+      if (!_recording) _position.value = 0;
+    });
     _state = _player.onPlayerStateChanged.listen((_) {
       if (mounted) setState(() {});
     });
-    // Prepare local audio while the WebView starts instead of waiting for Play.
-    unawaited(_control(_prepare));
+    // The practice mic can start before the reference audio is prepared.
+    if (widget.practice == null) unawaited(_control(_prepare));
+    _followRecording();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ScorePlayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.practice?.clock != widget.practice?.clock) _followRecording();
+    if (widget.practice?.blockPlayback == true &&
+        oldWidget.practice?.blockPlayback != true &&
+        _player.state == PlayerState.playing) {
+      unawaited(_control(_player.pause));
+    }
+  }
+
+  void _followRecording() {
+    _recordingProgress?.cancel();
+    final clock = widget.practice?.clock;
+    _position.value = 0;
+    if (clock == null) return;
+    _recordingProgress = Timer.periodic(const Duration(milliseconds: 50), (_) {
+      _position.value = (clock.elapsedMilliseconds / 1000).clamp(
+        0.0,
+        _duration,
+      );
+    });
   }
 
   @override
   void dispose() {
+    _recordingProgress?.cancel();
     unawaited(_progress.cancel());
     unawaited(_completed.cancel());
     unawaited(_state.cancel());
@@ -265,11 +341,11 @@ class _ScorePlayerState extends State<_ScorePlayer> {
       await _player.pause();
     } else {
       await _prepare();
-      if (!mounted) return;
+      if (!mounted || _blockPlayback) return;
       if (_player.state == PlayerState.completed) {
         await _player.seek(Duration.zero);
       }
-      if (mounted) await _player.resume();
+      if (mounted && !_blockPlayback) await _player.resume();
     }
   });
 
@@ -280,48 +356,91 @@ class _ScorePlayerState extends State<_ScorePlayer> {
     if (mounted) _position.value = seconds;
   });
 
+  Future<void> _toggleRecording() => _control(() async {
+    if (!_recording) {
+      if (_player.state == PlayerState.playing) await _player.pause();
+      if (_ready && _position.value > 0) await _player.seek(Duration.zero);
+      if (!mounted) return;
+      _position.value = 0;
+    }
+    await widget.practice?.toggleRecording?.call();
+  });
+
   @override
   Widget build(BuildContext context) {
     final accent = widget.member ? MemberChoirStyle.accent : AppColors.primary;
     final playing = _player.state == PlayerState.playing;
+    final embedded = widget.practice != null;
+    final canPlay = !_working && !_blockPlayback;
     final scrubber = ValueListenableBuilder<double>(
       valueListenable: _position,
       builder: (context, seconds, _) => _ScoreScrubber(
         value: seconds,
         duration: _duration,
-        onSeek: _working ? null : _seek,
+        onSeek: canPlay ? _seek : null,
       ),
     );
-    final memberControls = Row(
+    final playIcon = Icon(playing ? Icons.pause : Icons.play_arrow_rounded);
+    final playLabel = playing ? 'Tạm dừng' : 'Phát bản nhạc';
+    final controlButtons = Row(
       mainAxisAlignment: MainAxisAlignment.center,
       spacing: 12,
       children: [
         IconButton(
-          tooltip: 'Lùi 10 giây',
-          onPressed: _working
+          tooltip: embedded ? playLabel : 'Lùi 10 giây',
+          onPressed: !canPlay
               ? null
+              : embedded
+              ? _toggle
               : () => _seek((_position.value - 10).clamp(0.0, _duration)),
-          icon: const Icon(Icons.replay_10_rounded),
+          icon: embedded ? playIcon : const Icon(Icons.replay_10_rounded),
         ),
         IconButton.filled(
-          tooltip: playing ? 'Tạm dừng' : 'Phát bản nhạc',
+          tooltip: embedded
+              ? (_recording ? 'Dừng thu âm' : 'Bắt đầu thu âm')
+              : playLabel,
           style: IconButton.styleFrom(
             backgroundColor: accent,
             foregroundColor: Colors.white,
             minimumSize: const Size.square(56),
           ),
-          onPressed: _working ? null : _toggle,
-          icon: Icon(playing ? Icons.pause : Icons.play_arrow_rounded),
+          onPressed: embedded
+              ? (_working || widget.practice?.toggleRecording == null
+                    ? null
+                    : _toggleRecording)
+              : (canPlay ? _toggle : null),
+          icon: embedded
+              ? Icon(_recording ? Icons.stop_rounded : Icons.mic_rounded)
+              : playIcon,
         ),
         IconButton(
-          tooltip: 'Tiến 10 giây',
-          onPressed: _working
+          tooltip: embedded ? 'Về đầu bản nhạc' : 'Tiến 10 giây',
+          onPressed: !canPlay
               ? null
-              : () => _seek((_position.value + 10).clamp(0.0, _duration)),
-          icon: const Icon(Icons.forward_10_rounded),
+              : () => _seek(
+                  embedded ? 0 : (_position.value + 10).clamp(0.0, _duration),
+                ),
+          icon: Icon(
+            embedded ? Icons.skip_previous_rounded : Icons.forward_10_rounded,
+          ),
         ),
       ],
     );
+    final memberControls = embedded
+        ? Column(
+            spacing: 4,
+            children: [
+              controlButtons,
+              Text(
+                'Ghi âm để nộp cho Ca trưởng',
+                textAlign: TextAlign.center,
+                style: AppTypography.bodySmall.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          )
+        : controlButtons;
     final title = Text(
       widget.data.metadata.title,
       maxLines: widget.member ? 2 : null,
@@ -340,6 +459,14 @@ class _ScorePlayerState extends State<_ScorePlayer> {
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           );
     if (widget.member && widget.data.timeline.locators.isNotEmpty) {
+      final engraving = ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: ScoreEngraving(
+          score: widget.data,
+          position: _position,
+          fillAvailableHeight: true,
+        ),
+      );
       return Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
         child: Column(
@@ -347,16 +474,10 @@ class _ScorePlayerState extends State<_ScorePlayer> {
           spacing: 8,
           children: [
             title,
-            Expanded(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: ScoreEngraving(
-                  score: widget.data,
-                  position: _position,
-                  fillAvailableHeight: true,
-                ),
-              ),
-            ),
+            if (embedded)
+              SizedBox(height: 300, child: engraving)
+            else
+              Expanded(child: engraving),
             scrubber,
             memberControls,
             if (_working) const Center(child: HarmoniaNeumeSpinner(size: 22)),
@@ -396,7 +517,7 @@ class _ScorePlayerState extends State<_ScorePlayer> {
                 const SizedBox(height: 6),
                 LayoutBuilder(
                   builder: (context, size) => GestureDetector(
-                    onTapUp: _working
+                    onTapUp: !canPlay
                         ? null
                         : (tap) => _seek(
                             (start +
@@ -449,6 +570,9 @@ class _ScorePlayerState extends State<_ScorePlayer> {
         ?playbackError,
       ],
     );
+    if (embedded) {
+      return Padding(padding: const EdgeInsets.all(12), child: content);
+    }
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [

@@ -17,10 +17,30 @@ import 'package:harmonia_mobile/core/session/session_manager.dart';
 import 'package:harmonia_mobile/core/storage/secure_storage_service.dart';
 import 'package:harmonia_mobile/features/music/data/music_dto.dart' as music;
 import 'package:harmonia_mobile/features/music/data/music_repository.dart';
+import 'package:harmonia_mobile/features/music/data/score_package.dart';
+import 'package:harmonia_mobile/features/music/data/score_timeline.dart';
+import 'package:harmonia_mobile/features/music/presentation/interactive_score_screen.dart';
+import 'package:harmonia_mobile/features/music/presentation/score_engraving.dart';
 import 'package:harmonia_mobile/features/practice/data/practice_models.dart';
 import 'package:harmonia_mobile/features/practice/data/practice_repository.dart';
 import 'package:harmonia_mobile/features/practice/presentation/practice_detail_screen.dart';
 import 'package:harmonia_mobile/features/practice/presentation/practice_submission_detail_screen.dart';
+import 'package:harmonia_mobile/features/staff_workspace/data/staff_operations_api.dart';
+
+class DraftScoreApi implements StaffOperationsApi {
+  Object? error;
+  final calls = <(String, String)>[];
+
+  @override
+  Future<AudioScore> scoreDraft(String assignment, String filePath) async {
+    calls.add((assignment, filePath));
+    if (error case final error?) throw error;
+    return (score: 86, pitch: 90, rhythm: 82, coverage: 94, track: 'Alto');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class RecordingRepository extends MockPracticeRepositoryImpl {
   Object? uploadError;
@@ -87,6 +107,7 @@ class RecordingRepository extends MockPracticeRepositoryImpl {
 
 PracticeAssignment recordingAssignment({
   String? songId,
+  List<PracticeMaterial> materials = const [],
   bool? canSubmit = true,
   String? reason,
   bool isOverdue = false,
@@ -96,6 +117,7 @@ PracticeAssignment recordingAssignment({
   title: 'Bài tập kiểm thử',
   songTitle: 'Bài hát kiểm thử',
   songId: songId,
+  materials: materials,
   instruction: 'Hướng dẫn kiểm thử',
   dueDate: isOverdue ? DateTime(2000) : DateTime(2030),
   vocalPart: 'Soprano',
@@ -103,6 +125,12 @@ PracticeAssignment recordingAssignment({
   isOverdue: isOverdue,
   canSubmit: canSubmit,
   cannotSubmitReason: reason,
+);
+
+const _attachedScore = (
+  id: 'interactive',
+  title: 'Phổ tương tác kiểm thử',
+  type: music.MaterialType.interactiveScore,
 );
 
 class RecordingSession extends SessionManager {
@@ -113,29 +141,78 @@ class RecordingSession extends SessionManager {
 }
 
 class _PdfMetadataRepository extends MockMusicRepositoryImpl {
+  _PdfMetadataRepository({this.withPdf = true, this.withScore = true});
+
+  final bool withPdf;
+  final bool withScore;
+
   @override
   Future<PagedList<music.MusicMaterialDetailDto>> getMyMaterialsPage(
     music.SearchMusicMaterialsRequest request,
-  ) async => const PagedList(
+  ) async => PagedList(
     items: [
-      music.MusicMaterialDetailDto(
-        id: 'score',
-        songId: 'test-song',
-        materialType: music.MaterialType.sheetMusic,
-        title: 'Bản phổ kiểm thử',
-        fileName: 'score.pdf',
-        fileUrl: '',
-        createdAt: '',
-        learningStatus: music.LearningStatus.notStarted,
-      ),
+      if (withPdf)
+        const music.MusicMaterialDetailDto(
+          id: 'score',
+          songId: 'test-song',
+          materialType: music.MaterialType.sheetMusic,
+          title: 'Bản phổ kiểm thử',
+          fileName: 'score.pdf',
+          fileUrl: '',
+          createdAt: '',
+          learningStatus: music.LearningStatus.notStarted,
+        ),
+      if (withScore)
+        const music.MusicMaterialDetailDto(
+          id: 'interactive',
+          songId: 'test-song',
+          materialType: music.MaterialType.interactiveScore,
+          title: 'Phổ tương tác kiểm thử',
+          fileName: 'score.musicxml',
+          fileUrl: '',
+          createdAt: '',
+          learningStatus: music.LearningStatus.notStarted,
+        ),
     ],
     pageNumber: 1,
     pageSize: 20,
-    totalCount: 1,
+    totalCount: (withPdf ? 1 : 0) + (withScore ? 1 : 0),
     totalPages: 1,
     hasPreviousPage: false,
     hasNextPage: false,
   );
+}
+
+class _PracticeScoreFixture implements DownloadedScore {
+  _PracticeScoreFixture(this.score);
+
+  @override
+  final File score;
+  @override
+  File get audio => score;
+  @override
+  final metadata = ScorePackageDto.fromJson({
+    'status': 'Ready',
+    'title': 'Phổ tương tác kiểm thử',
+    'revision': 1,
+    'durationSeconds': 10,
+    'scoreFormat': 'musicxml',
+    'scoreSha256': '0' * 64,
+    'audioSha256': '0' * 64,
+    'notesSha256': '0' * 64,
+    'notesSchemaVersion': 2,
+  });
+  @override
+  ScoreTimeline get timeline => (
+    notes: const [(pitch: 60, start: 0.0, end: 10.0)],
+    locators: const [(id: 'P1:0:0', start: 0.0, end: 10.0)],
+  );
+  @override
+  String? get engravingPreview => null;
+  @override
+  Future<void> Function(String)? get saveEngravingPreview => null;
+  @override
+  Future<void> dispose() async {}
 }
 
 void main() {
@@ -276,10 +353,14 @@ void main() {
     bool isOverdue = false,
     bool useAppTheme = false,
     String? songId,
+    List<PracticeMaterial> materials = const [],
     MusicRepository? musicRepository,
+    DownloadedScore? score,
+    StaffOperationsApi? draftScoreApi,
   }) async {
     repository.assignment = recordingAssignment(
       songId: songId,
+      materials: materials,
       canSubmit: assignmentStatus == PracticeStatus.passed ? false : canSubmit,
       reason: assignmentStatus == PracticeStatus.passed
           ? 'PRACTICE_SUBMISSION_ALREADY_PASSED'
@@ -306,6 +387,10 @@ void main() {
           musicRepositoryProvider.overrideWithValue(
             musicRepository ?? MockMusicRepositoryImpl(),
           ),
+          if (score != null)
+            interactiveScoreProvider.overrideWith((ref, key) => score),
+          if (draftScoreApi != null)
+            staffOperationsApiProvider.overrideWithValue(draftScoreApi),
           sessionManagerProvider.overrideWithValue(session),
           practiceDetailProvider('record-test').overrideWith((ref) async {
             if (detailError != null) throw detailError;
@@ -379,36 +464,186 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('a song without PDFs adds no section to the recording screen', (
+  testWidgets('tries MIDI scoring without submitting or clearing the draft', (
     tester,
   ) async {
-    await open(tester, songId: 'test-song');
-    expect(find.text('Đọc PDF'), findsNothing);
-    expect(find.text('Chưa có PDF để đọc cho bài hát này.'), findsNothing);
-    expect(find.text('Phòng thu âm cá nhân'), findsOneWidget);
+    final api = DraftScoreApi();
+    await open(tester, draftScoreApi: api);
+    await draft(tester);
+
+    final score = find.text('Tự chấm thử bằng MIDI');
+    await tester.ensureVisible(score);
+    await tester.runAsync(() async {
+      await tester.tap(score);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pumpAndSettle();
+    expect(api.calls.single.$1, 'record-test');
+    expect(api.calls.single.$2, endsWith('.wav'));
+    expect(find.text('Kết quả chấm thử MIDI'), findsOneWidget);
+    expect(find.text('Điểm tham khảo 86/100'), findsOneWidget);
+    expect(find.text('Cao độ 90/100'), findsOneWidget);
+    expect(find.text('Nhịp 82/100'), findsOneWidget);
+    expect(find.text('Độ phủ 94%'), findsOneWidget);
+    await tester.tap(find.text('Đóng'));
+    await tester.pumpAndSettle();
+
+    api.error = const AppException(
+      code: 'PRACTICE_REFERENCE_MISSING',
+      message: 'Missing reference',
+    );
+    await tester.runAsync(() async {
+      await tester.tap(score);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Bài tập chưa có MIDI mẫu để chấm thử.'), findsOneWidget);
+    expect(find.text('Bản thu nháp'), findsOneWidget);
+    expect(repository.uploads, 0);
   });
 
-  testWidgets('the PDF section stays above the recorder while recording', (
+  testWidgets('a song with only a score uses its integrated recorder', (
     tester,
   ) async {
     await open(
       tester,
       songId: 'test-song',
-      musicRepository: _PdfMetadataRepository(),
+      materials: const [_attachedScore],
+      musicRepository: _PdfMetadataRepository(withPdf: false),
+      score: _PracticeScoreFixture(File('${temp.path}/score.wav')),
     );
-    final score = find.text('Bản phổ kiểm thử');
+    expect(find.text('Tài liệu đi kèm'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Bản nhạc PDF'), findsNothing);
+    expect(find.text('Trình phát phổ'), findsOneWidget);
+    expect(find.byTooltip('Bắt đầu thu âm'), findsOneWidget);
+    expect(find.text('Phòng thu âm cá nhân'), findsNothing);
+  }, variant: const TargetPlatformVariant({TargetPlatform.linux}));
+
+  testWidgets('a PDF-only song shows the PDF and standalone recorder', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      songId: 'test-song',
+      musicRepository: _PdfMetadataRepository(withScore: false),
+    );
+    final pdf = find.widgetWithText(ListTile, 'Bản nhạc PDF');
     final recorder = find.text('Phòng thu âm cá nhân');
+    expect(find.text('Tài liệu đi kèm'), findsOneWidget);
+    expect(find.text('Trình phát phổ'), findsNothing);
+    expect(tester.widget<ListTile>(pdf).onTap, isNotNull);
+    expect(find.text('Phổ tương tác kiểm thử'), findsNothing);
     expect(
-      tester.getBottomLeft(score).dy,
+      tester.getBottomLeft(pdf).dy,
       lessThan(tester.getTopLeft(recorder).dy),
     );
     await start(tester);
-    expect(score, findsOneWidget);
+    expect(pdf, findsOneWidget);
     expect(find.text('Đang thu âm...'), findsOneWidget);
     expect(recordCalls.where((call) => call == 'start'), hasLength(1));
     expect(recordCalls, isNot(contains('stop')));
     await stop(tester);
   });
+
+  testWidgets(
+    'attached score row opens the recorder and draft can be submitted',
+    (tester) async {
+      await open(
+        tester,
+        songId: 'test-song',
+        materials: const [_attachedScore],
+        musicRepository: _PdfMetadataRepository(),
+        score: _PracticeScoreFixture(File('${temp.path}/score.wav')),
+      );
+      tester.view.physicalSize = const Size(400, 800);
+      await tester.pumpAndSettle();
+      final scoreRow = find.widgetWithText(ListTile, _attachedScore.title);
+      expect(
+        tester.getTopLeft(find.widgetWithText(ListTile, 'Bản nhạc PDF')).dy,
+        lessThan(tester.getTopLeft(scoreRow).dy),
+      );
+      await tester.tap(scoreRow);
+      await tester.pumpAndSettle();
+      final mic = find.byTooltip('Bắt đầu thu âm');
+      await tester.ensureVisible(mic);
+      await tester.tap(mic);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 150)),
+      );
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 150)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(recordCalls.where((call) => call == 'start'), hasLength(1));
+      expect(find.byTooltip('Dừng thu âm'), findsOneWidget);
+      expect(
+        tester
+            .widget<ScoreEngraving>(find.byType(ScoreEngraving))
+            .position
+            .value,
+        greaterThan(0),
+      );
+      await waitForValidRecording(tester);
+      await tester.tap(find.byTooltip('Dừng thu âm'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Bản thu nháp'), findsOneWidget);
+      final submit = find.text('Nộp bản thu này cho Ca trưởng');
+      expect(submit.hitTestable(), findsOneWidget);
+      await tester.tap(submit);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(repository.submittedPaths, [recordingPath]);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.linux}),
+  );
+
+  testWidgets(
+    'a library score appears as a link with the standalone recorder',
+    (tester) async {
+      await open(
+        tester,
+        songId: 'test-song',
+        musicRepository: _PdfMetadataRepository(withPdf: false),
+      );
+      expect(
+        tester
+            .widget<ListTile>(
+              find.widgetWithText(ListTile, _attachedScore.title),
+            )
+            .onTap,
+        isNotNull,
+      );
+      expect(find.text('Phòng thu âm cá nhân'), findsOneWidget);
+      expect(find.byType(PracticeScorePlayer), findsNothing);
+    },
+  );
+
+  testWidgets('a passed score shows the reason beside its disabled mic', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      assignmentStatus: PracticeStatus.passed,
+      materials: const [_attachedScore],
+      score: _PracticeScoreFixture(File('${temp.path}/score.wav')),
+    );
+    final mic = find.widgetWithIcon(IconButton, Icons.mic_rounded);
+    expect(tester.widget<IconButton>(mic).onPressed, isNull);
+    final label = find.text('Ghi âm để nộp cho Ca trưởng');
+    expect(label, findsOneWidget);
+    expect(tester.getTopLeft(label).dy, greaterThan(tester.getTopLeft(mic).dy));
+    expect(find.byTooltip('Về đầu bản nhạc'), findsOneWidget);
+    expect(
+      find.text('Bài tập này đã đạt yêu cầu, không thể nộp lại.'),
+      findsOneWidget,
+    );
+  }, variant: const TargetPlatformVariant({TargetPlatform.linux}));
 
   testWidgets('stopping before five seconds rejects the recording', (
     tester,

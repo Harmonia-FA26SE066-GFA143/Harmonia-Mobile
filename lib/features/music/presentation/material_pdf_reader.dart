@@ -55,7 +55,7 @@ class _MaterialPdfReaderState extends State<MaterialPdfReader> {
     final capturePdfGestures = widget.scrollVertically && (pageCount ?? 0) > 1;
     return Column(
       children: [
-        if (!widget.scrollVertically) ...[
+        if (!widget.scrollVertically && (pageCount ?? 0) > 1) ...[
           Material(
             color: MemberChoirStyle.paper,
             child: Row(
