@@ -259,16 +259,27 @@ class _ReferenceAudioPlayerState extends ConsumerState<_ReferenceAudioPlayer>
   Future<void> _seek(double point) async {
     if (_seeking || !_ready || _duration <= 0) return;
     final clamped = point.clamp(0.0, _duration);
+    final trackGeneration = _trackGeneration;
     _seeking = true;
     try {
       await _player.seek(Duration(milliseconds: clamped.round()));
-      if (mounted) setState(() => _position = clamped);
+      if (mounted && _trackGeneration == trackGeneration) {
+        setState(() => _position = clamped);
+      }
     } catch (_) {
-      if (mounted) {
+      if (mounted && _trackGeneration == trackGeneration) {
         setState(() {
+          _ready = false;
           _loop = false;
-          _error = 'Không thể tua bản mẫu.';
+          _position = 0;
+          _error = 'Không thể tua bản mẫu. Bấm Phát để tải lại.';
         });
+        try {
+          // Drop the source so Play prepares it again even if the URL is unchanged.
+          await _player.release();
+        } catch (_) {
+          // The player may have been disposed while releasing it.
+        }
       }
     } finally {
       _seeking = false;
@@ -289,7 +300,7 @@ class _ReferenceAudioPlayerState extends ConsumerState<_ReferenceAudioPlayer>
   }
 
   Future<void> _toggle() async {
-    if (_busy || !_active) return;
+    if (_busy || _seeking || !_active) return;
     final session = ref.read(sessionManagerProvider);
     final epoch = session.sessionEpoch;
     final trackGen = _trackGeneration;
@@ -339,12 +350,7 @@ class _ReferenceAudioPlayerState extends ConsumerState<_ReferenceAudioPlayer>
         }
         if (!canContinue()) return;
         _ready = true;
-      }
-      if (_player.state == PlayerState.completed ||
-          (_loop &&
-              _duration > 0 &&
-              (_position < _loopRange.start || _position >= _loopRange.end))) {
-        await _seek(_loop ? _loopRange.start : 0);
+        _error = null;
       }
       if (!canContinue()) return;
       await _player.resume();
