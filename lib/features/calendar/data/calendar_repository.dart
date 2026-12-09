@@ -167,6 +167,12 @@ class CalendarRepositoryImpl implements CalendarRepository {
         message: 'This invitation cannot be answered.',
       );
     }
+    if (status == ParticipationStatus.confirmed &&
+        invitation.status == status) {
+      throw const ValidationException(
+        code: 'EVENT_PARTICIPATION_ALREADY_RESPONDED',
+      );
+    }
     await apiService.respondParticipation(
       eventId,
       status,
@@ -176,8 +182,30 @@ class CalendarRepositoryImpl implements CalendarRepository {
   }
 
   @override
-  Future<MemberEventDetail> getEventDetail(String id) =>
-      apiService.getEventDetail(id);
+  Future<MemberEventDetail> getEventDetail(String id) async {
+    final epoch = apiService.sessionEpoch;
+    final detail = await apiService.getEventDetail(id);
+    if (apiService.sessionEpoch != epoch) throw const UnauthorizedException();
+    if (detail.assignments.isNotEmpty || !apiService.isChoirMember) {
+      return detail;
+    }
+
+    final List<MyAssignedEvent> assignments;
+    try {
+      assignments = await apiService.getMyAssignments();
+    } on AppException {
+      if (apiService.sessionEpoch != epoch) throw const UnauthorizedException();
+      return detail;
+    }
+    if (apiService.sessionEpoch != epoch) throw const UnauthorizedException();
+    final assigned = assignments
+        .where((event) => event.eventId == id)
+        .firstOrNull;
+    return assigned == null
+        ? detail
+        : detail.withAssignments(assigned.assignments);
+  }
+
   @override
   Future<MemberRehearsalDetail> getRehearsalDetail(String id) =>
       apiService.getRehearsalDetail(id);
@@ -285,6 +313,33 @@ final rehearsalDetailProvider = FutureProvider.autoDispose
     .family<MemberRehearsalDetail, String>((ref, id) {
       return ref.watch(calendarRepositoryProvider).getRehearsalDetail(id);
     });
+final rehearsalProgramNameProvider = FutureProvider.autoDispose
+    .family<String?, String>((ref, rehearsalId) async {
+      ref.watch(
+        sessionManagerProvider.select((session) => session.sessionEpoch),
+      );
+      final repository = ref.watch(calendarRepositoryProvider);
+      final cachedEvents = ref.exists(calendarNotifierProvider)
+          ? ref.read(calendarNotifierProvider).value
+          : null;
+      final events = cachedEvents ?? await repository.getEvents();
+      // A standalone rehearsal response does not identify its program.
+      // Match the ID against published event details instead of guessing by date.
+      for (final event in events) {
+        if (!ref.mounted) return null;
+        try {
+          final detail = await repository.getEventDetail(event.id);
+          if (detail.rehearsals.any(
+            (item) => item.rehearsal.id == rehearsalId,
+          )) {
+            return detail.programName;
+          }
+        } on NotFoundException {
+          // The event may have become unavailable after loading the calendar.
+        }
+      }
+      return null;
+    }, retry: (_, _) => null);
 final publicAppSettingsProvider = FutureProvider<PublicAppSettings>((ref) {
   return ref.watch(calendarRepositoryProvider).getPublicSettings();
 });

@@ -48,6 +48,7 @@ class LiturgicalEvent {
   });
 
   LiturgicalEvent copyWith({
+    String? assignedVocalPart,
     ParticipationStatus? participationStatus,
     bool? canRespond,
     String? cannotRespondReason,
@@ -60,7 +61,7 @@ class LiturgicalEvent {
       date: date,
       timeRange: timeRange,
       location: location,
-      assignedVocalPart: assignedVocalPart,
+      assignedVocalPart: assignedVocalPart ?? this.assignedVocalPart,
       participationStatus: participationStatus ?? this.participationStatus,
       canRespond: canRespond ?? this.canRespond,
       cannotRespondReason: cannotRespondReason ?? this.cannotRespondReason,

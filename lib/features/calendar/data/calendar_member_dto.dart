@@ -100,12 +100,14 @@ class MemberEventDetail {
   final List<MyAssignment> assignments;
   final List<MemberRehearsalDetail> rehearsals;
   final String? specialRequirements;
+  final String? programName;
   const MemberEventDetail({
     required this.event,
     this.participation,
     required this.assignments,
     required this.rehearsals,
     this.specialRequirements,
+    this.programName,
   });
   factory MemberEventDetail.fromJson(Map<String, dynamic> json) {
     final participation = json['participation'] == null
@@ -119,6 +121,12 @@ class MemberEventDetail {
         )
         .toList();
     final id = json['id'] as String;
+    final programName =
+        [json['title'], json['massTypeName'], json['ceremonyTypeName']]
+            .whereType<String>()
+            .map((name) => name.trim())
+            .where((name) => name.isNotEmpty)
+            .firstOrNull;
     if (participation != null && participation.eventId != id) {
       throw const FormatException(
         'Participation belongs to a different event.',
@@ -127,7 +135,7 @@ class MemberEventDetail {
     return MemberEventDetail(
       event: LiturgicalEvent(
         id: id,
-        title: json['title'] as String? ?? 'Sự kiện phụng vụ',
+        title: programName ?? 'Sự kiện phụng vụ',
         date: DateTime.parse(json['eventDate'] as String),
         timeRange: json['time'] as String,
         location: json['locationName'] as String,
@@ -160,8 +168,24 @@ class MemberEventDetail {
           )
           .toList(),
       specialRequirements: json['specialRequirements'] as String?,
+      programName: programName,
     );
   }
+
+  MemberEventDetail withAssignments(List<MyAssignment> assignments) =>
+      MemberEventDetail(
+        event: event.copyWith(
+          assignedVocalPart: assignments
+              .map((row) => row.skillName)
+              .toSet()
+              .join(', '),
+        ),
+        participation: participation,
+        assignments: assignments,
+        rehearsals: rehearsals,
+        specialRequirements: specialRequirements,
+        programName: programName,
+      );
 }
 
 class MemberRehearsalDetail {

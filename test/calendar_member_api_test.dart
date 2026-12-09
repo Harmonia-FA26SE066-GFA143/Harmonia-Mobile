@@ -27,6 +27,7 @@ class MemberScheduleAdapter implements HttpClientAdapter {
   bool noInvitations = false;
   int putStatusCode = 200;
   String detailId = id;
+  bool emptyDetailAssignments = false;
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -96,7 +97,16 @@ class MemberScheduleAdapter implements HttpClientAdapter {
             ],
           },
         ],
-        '/api/schedule/events/$id' => eventDetailJson(detailId),
+        '/api/schedule/events/$id' =>
+          eventDetailJson(detailId)..addAll(
+            emptyDetailAssignments
+                ? {
+                    'title': ' ',
+                    'massTypeName': 'Lễ trọng',
+                    'assignments': <Object>[],
+                  }
+                : const {},
+          ),
         '/api/schedule/rehearsals/reh-a' => rehearsalJson(),
         _ => <Object>[],
       };
@@ -190,6 +200,21 @@ void main() {
     adapter.detailId = 'another-id';
     await expectLater(repo.getEventDetail(id), throwsA(isA<FormatException>()));
   });
+  test(
+    'event detail uses its Mass type and the matching assignment list',
+    () async {
+      await testSession.markAuthenticated(role: 'ChoirMember');
+      adapter.emptyDetailAssignments = true;
+      final detail = await repo.getEventDetail(id);
+      expect(detail.event.title, 'Lễ trọng');
+      expect(detail.assignments.single.skillName, 'Alto');
+      expect(detail.event.assignedVocalPart, 'Alto');
+      expect(adapter.requests.map((r) => r.path), [
+        '/api/schedule/events/$id',
+        '/api/schedule/assignments',
+      ]);
+    },
+  );
   test('rehearsal detail uses its own endpoint and preserves UTC conversion and song order', () async {
     final detail = await repo.getRehearsalDetail('reh-a');
     expect(adapter.requests.single.path, '/api/schedule/rehearsals/reh-a');
@@ -233,6 +258,17 @@ void main() {
       ParticipationStatus.confirmed,
     );
     expect((await restored.getEvents()).single.canRespond, isTrue);
+    await expectLater(
+      restored.updateParticipation(id, ParticipationStatus.confirmed),
+      throwsA(
+        isA<ValidationException>().having(
+          (error) => error.code,
+          'code',
+          'EVENT_PARTICIPATION_ALREADY_RESPONDED',
+        ),
+      ),
+    );
+    expect(adapter.requests.where((r) => r.method == 'PUT').length, 1);
     final note = '${'a' * 298}🎵';
     adapter.note = note;
     await restored.updateParticipation(id, ParticipationStatus.unsure);

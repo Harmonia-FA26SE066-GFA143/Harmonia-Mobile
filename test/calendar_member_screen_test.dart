@@ -344,8 +344,22 @@ void main() {
         ...repo.participation!,
         'status': 'Confirmed',
         'respondedAt': '2026-10-08T02:00:00Z',
-        'canRespond': false,
+        'canRespond': true,
       };
+      await tester.tap(find.byTooltip('Tải lại'));
+      await tester.pumpAndSettle();
+      final confirmButton = find.widgetWithText(OutlinedButton, 'Xác nhận');
+      expect(tester.widget<OutlinedButton>(confirmButton).onPressed, isNull);
+      for (final label in ['Báo vắng', 'Chưa chắc']) {
+        final option = find.widgetWithText(OutlinedButton, label);
+        expect(tester.widget<OutlinedButton>(option).onPressed, isNotNull);
+      }
+      await tester.ensureVisible(confirmButton);
+      await tester.tap(confirmButton);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+
+      repo.participation!['canRespond'] = false;
       await tester.tap(find.byTooltip('Tải lại'));
       await tester.pumpAndSettle();
       for (final label in responseLabels) {
@@ -357,7 +371,7 @@ void main() {
   );
 
   testWidgets(
-    'RehearsalDetailScreen Stitch layout renders choir header, metrics, player, song route, and practice CTA at 360dp',
+    'rehearsal shows the linked program, song names and playback at 360dp',
     (tester) async {
       _stubRehearsalAudio(tester);
       tester.view.physicalSize = const Size(360, 740);
@@ -378,13 +392,9 @@ void main() {
           ),
           GoRoute(
             path: '/song-detail/:id',
-            builder: (_, state) =>
-                Scaffold(body: Text('Song ${state.pathParameters['id']}')),
-          ),
-          GoRoute(
-            path: '/practice-detail/:id',
-            builder: (_, state) =>
-                Scaffold(body: Text('Practice ${state.pathParameters['id']}')),
+            builder: (_, state) => Scaffold(
+              body: Text('Song ${state.pathParameters['id']}: ${state.extra}'),
+            ),
           ),
         ],
       );
@@ -417,7 +427,7 @@ void main() {
       expect(find.text('Chi tiết buổi tập'), findsOneWidget);
       expect(find.textContaining('Phân công:'), findsNothing);
       expect(find.text('BÈ CỦA TÔI'), findsNothing);
-      expect(find.text('Buổi tập hát hợp xướng'), findsOneWidget);
+      expect(find.text('Tập cho Lễ thử'), findsOneWidget);
       expect(find.text('Điểm danh: Có mặt'), findsOneWidget);
       expect(
         find.text('Ghi chú: Bắt đầu tập mở giọng 15 phút'),
@@ -432,38 +442,33 @@ void main() {
         160,
         scrollable: verticalList,
       );
-      expect(find.text('Chưa nộp'), findsOneWidget);
+      expect(find.text('Chưa nộp'), findsNothing);
       expect(find.text('Ca Kết Lễ'), findsOneWidget);
-      expect(find.text('Bè luyện tập: Tenor'), findsOneWidget);
+      expect(find.text('Bè luyện tập: Tenor'), findsNothing);
+      expect(find.text('Ôn câu đáp ca'), findsNothing);
       expect(find.textContaining('Phân công:'), findsNothing);
 
       await tester.scrollUntilVisible(
-        find.text('Thu âm ngay (Tối thiểu 5s)'),
+        find.byTooltip('Phát bản ghi'),
         160,
         scrollable: verticalList,
       );
-      await tester.ensureVisible(find.text('Thu âm ngay (Tối thiểu 5s)'));
       await tester.pumpAndSettle();
+      expect(find.text('Thu âm ngay (Tối thiểu 5s)'), findsNothing);
       expect(find.text('Audio Ca trưởng hướng dẫn'), findsOneWidget);
       expect(find.text('03:05'), findsOneWidget);
       expect(find.byTooltip('Phát bản ghi'), findsOneWidget);
 
-      await tester.tap(find.text('Thu âm ngay (Tối thiểu 5s)'));
-      await tester.pumpAndSettle();
-      expect(find.text('Practice prac-reh-1'), findsOneWidget);
-
-      router.go('/');
-      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.text('Ca Nhập Lễ'),
-        160,
+        -160,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.ensureVisible(find.text('Ca Nhập Lễ'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Ca Nhập Lễ'));
       await tester.pumpAndSettle();
-      expect(find.text('Song song-r1'), findsOneWidget);
+      expect(find.text('Song song-r1: Ôn câu đáp ca'), findsOneWidget);
 
       router.go('/');
       await tester.pumpAndSettle();
@@ -580,6 +585,15 @@ class _StitchRehearsalCalendarRepo extends MockCalendarRepositoryImpl {
   @override
   Future<PublicAppSettings> getPublicSettings() async =>
       const PublicAppSettings(choirName: 'Ca đoàn Cecilia');
+
+  @override
+  Future<MemberEventDetail> getEventDetail(String id) async =>
+      MemberEventDetail.fromJson(
+        eventDetailJson(id)
+          ..['title'] = null
+          ..['massTypeName'] = 'Lễ thử'
+          ..['rehearsals'] = [rehearsalJson()..['id'] = 'reh-s'],
+      );
 
   @override
   Future<MemberRehearsalDetail> getRehearsalDetail(String id) async {

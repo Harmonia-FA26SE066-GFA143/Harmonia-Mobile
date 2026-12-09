@@ -111,7 +111,12 @@ class _StaffRehearsalsScreenState extends ConsumerState<StaffRehearsalsScreen>
                   if (row.isPassed) 'Đã kết thúc',
                 ].join('\n'),
                 onTap: () => context.push(
-                  opsPath('rehearsal', row.id),
+                  Uri(
+                    pathSegments: ['', 'rehearsal', row.id],
+                    queryParameters: row.eventId == null
+                        ? null
+                        : {'eventId': row.eventId},
+                  ).toString(),
                   extra: row.canManage,
                 ),
                 trailing: !row.canManage

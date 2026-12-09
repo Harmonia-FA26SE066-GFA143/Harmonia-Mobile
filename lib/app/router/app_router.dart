@@ -284,6 +284,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => RehearsalDetailScreen(
           rehearsalId: state.pathParameters['id'] ?? '',
+          eventId: state.uri.queryParameters['eventId'],
           showOwnAttendance: sessionManager.role == MobileRole.choirMember,
           manageRecordings:
               sessionManager.role == MobileRole.choirDirector &&
@@ -316,7 +317,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) {
           final id = state.pathParameters['id'] ?? '';
           return switch (sessionManager.role!) {
-            MobileRole.choirMember => SongDetailScreen(songId: id),
+            MobileRole.choirMember => SongDetailScreen(
+              songId: id,
+              rehearsalNote: state.extra is String
+                  ? state.extra as String
+                  : null,
+            ),
             MobileRole.choirDirector => StaffLibrarySongScreen(songId: id),
             MobileRole.parishPriest => StaffSongScreen(songId: id),
           };

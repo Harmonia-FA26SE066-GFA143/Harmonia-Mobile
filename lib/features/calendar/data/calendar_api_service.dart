@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/errors/app_exceptions.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/session/session_manager.dart';
 import 'calendar_dto.dart';
 import 'calendar_member_dto.dart';
 import 'liturgical_models.dart';
@@ -11,6 +12,8 @@ class CalendarApiService {
   final ApiClient _client;
   CalendarApiService(this._client);
   int get sessionEpoch => _client.sessionManager.sessionEpoch;
+  bool get isChoirMember =>
+      _client.sessionManager.role == MobileRole.choirMember;
 
   Future<List<Map<String, dynamic>>> _getList(
     String path, {

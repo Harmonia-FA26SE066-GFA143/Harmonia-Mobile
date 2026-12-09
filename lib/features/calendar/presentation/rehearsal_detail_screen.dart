@@ -17,8 +17,6 @@ import '../../../app/widgets/stitch_entrance.dart';
 import '../../../core/di/core_providers.dart';
 import '../../../core/errors/error_messages.dart';
 import '../../../core/session/session_manager.dart';
-import '../../practice/data/practice_models.dart';
-import '../../practice/data/practice_repository.dart';
 import '../../staff_workspace/data/staff_operations_api.dart'
     show staffOperationsApiProvider;
 import '../../staff_workspace/presentation/staff_ops_widgets.dart';
@@ -34,12 +32,14 @@ class RehearsalDetailScreen extends ConsumerStatefulWidget {
   const RehearsalDetailScreen({
     super.key,
     required this.rehearsalId,
+    this.eventId,
     this.showOwnAttendance = true,
     this.manageRecordings = false,
   });
 
   final bool showOwnAttendance;
   final bool manageRecordings;
+  final String? eventId;
 
   @override
   ConsumerState<RehearsalDetailScreen> createState() =>
@@ -224,66 +224,27 @@ class _RehearsalDetailScreenState extends ConsumerState<RehearsalDetailScreen>
         .showSnackBar(const SnackBar(content: Text('Đã gỡ bản thu buổi tập.')));
   }
 
-  Future<void> _refreshAll(bool isMemberSession) async {
+  Future<void> _refreshAll() async {
     ref.invalidate(rehearsalDetailProvider(widget.rehearsalId));
+    ref.invalidate(rehearsalProgramNameProvider(widget.rehearsalId));
+    if (widget.eventId case final eventId?) {
+      ref.invalidate(eventDetailProvider(eventId));
+    }
     ref.invalidate(rehearsalRecordingsProvider(widget.rehearsalId));
     ref.invalidate(publicAppSettingsProvider);
     try {
       await Future.wait([
         ref.read(rehearsalDetailProvider(widget.rehearsalId).future),
         ref.read(rehearsalRecordingsProvider(widget.rehearsalId).future),
-        if (isMemberSession)
-          ref.read(practiceListNotifierProvider.notifier).loadAssignments(),
       ]);
     } catch (_) {
       // Each section renders its own loading/error state.
     }
   }
 
-  PracticeAssignment? _matchSongAssignment(
-    String songId,
-    List<PracticeAssignment> items,
+  Widget _recordingsSection(
+    AsyncValue<List<RehearsalRecording>> recordingsAsync,
   ) {
-    final matches = items.where((item) => item.songId == songId).toList();
-    if (matches.isEmpty) return null;
-    for (final item in matches) {
-      if (item.canSubmit == true &&
-          (item.status == PracticeStatus.pending ||
-              item.status == PracticeStatus.needsRevision)) {
-        return item;
-      }
-    }
-    for (final item in matches) {
-      if (item.canSubmit == true) return item;
-    }
-    return matches.first;
-  }
-
-  PracticeAssignment? _pickSubmittableAssignment(
-    List<RehearsalSong> songs,
-    List<PracticeAssignment> items,
-  ) {
-    final candidates = <PracticeAssignment>[];
-    for (final song in songs) {
-      final matched = _matchSongAssignment(song.songId, items);
-      if (matched != null && matched.canSubmit == true) {
-        candidates.add(matched);
-      }
-    }
-    for (final item in candidates) {
-      if (item.status == PracticeStatus.pending ||
-          item.status == PracticeStatus.needsRevision) {
-        return item;
-      }
-    }
-    return candidates.firstOrNull;
-  }
-
-  Widget _recordingsAndPracticeSection(
-    BuildContext context, {
-    required AsyncValue<List<RehearsalRecording>> recordingsAsync,
-    required PracticeAssignment? submittableAssignment,
-  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -292,7 +253,7 @@ class _RehearsalDetailScreenState extends ConsumerState<RehearsalDetailScreen>
           children: [
             Expanded(
               child: Text(
-                'Bản ghi âm & Bài tập luyện',
+                'Bản ghi buổi tập',
                 style: AppTypography.titleLarge.copyWith(
                   color: MemberChoirStyle.ink,
                   fontWeight: FontWeight.w700,
@@ -411,15 +372,6 @@ class _RehearsalDetailScreenState extends ConsumerState<RehearsalDetailScreen>
             );
           },
         ),
-        if (submittableAssignment != null) ...[
-          const SizedBox(height: 12),
-          _PracticeSubmissionCtaCard(
-            assignment: submittableAssignment,
-            onRecord: () => context.push(
-              '/practice-detail/${Uri.encodeComponent(submittableAssignment.id)}',
-            ),
-          ),
-        ],
       ],
     );
   }
@@ -436,11 +388,6 @@ class _RehearsalDetailScreenState extends ConsumerState<RehearsalDetailScreen>
     final role = ref.watch(sessionManagerProvider.select((s) => s.role));
     final isMemberSession =
         widget.showOwnAttendance && role == MobileRole.choirMember;
-    final memberAssignments = isMemberSession
-        ? (ref.watch(practiceListNotifierProvider).asData?.value.items ??
-              const <PracticeAssignment>[])
-        : const <PracticeAssignment>[];
-
     return Theme(
       data: MemberChoirStyle.theme(context, strengthenPanels: isMemberSession),
       child: Scaffold(
@@ -493,7 +440,7 @@ class _RehearsalDetailScreenState extends ConsumerState<RehearsalDetailScreen>
           child: AntiphonaryBackground(
             child: HarmoniaRefreshIndicator(
               color: MemberChoirStyle.accent,
-              onRefresh: () => _refreshAll(isMemberSession),
+              onRefresh: _refreshAll,
               child: state.when(
                 loading: () => ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
@@ -542,15 +489,28 @@ class _RehearsalDetailScreenState extends ConsumerState<RehearsalDetailScreen>
                 ),
                 data: (detail) {
                   final rehearsal = detail.rehearsal;
+                  final eventId = widget.eventId;
+                  String? programName;
+                  if (eventId != null) {
+                    final event = ref
+                        .watch(eventDetailProvider(eventId))
+                        .asData
+                        ?.value;
+                    if (event?.rehearsals.any(
+                          (item) => item.rehearsal.id == rehearsal.id,
+                        ) ==
+                        true) {
+                      programName = event?.programName;
+                    }
+                  } else if (isMemberSession) {
+                    programName = ref
+                        .watch(rehearsalProgramNameProvider(rehearsal.id))
+                        .asData
+                        ?.value;
+                  }
                   final durationMinutes = rehearsal.endTime
                       ?.difference(rehearsal.date)
                       .inMinutes;
-                  final submittableAssignment = isMemberSession
-                      ? _pickSubmittableAssignment(
-                          detail.songs,
-                          memberAssignments,
-                        )
-                      : null;
                   final recordingCount = recordingsAsync.asData?.value.length;
 
                   return ListView(
@@ -565,6 +525,7 @@ class _RehearsalDetailScreenState extends ConsumerState<RehearsalDetailScreen>
                             child: StitchEntrance(
                               child: _OverviewSessionCard(
                                 rehearsal: rehearsal,
+                                programName: programName,
                                 rawAttendanceStatus: detail.myAttendanceStatus,
                                 showOwnAttendance: widget.showOwnAttendance,
                                 member: isMemberSession,
@@ -608,24 +569,15 @@ class _RehearsalDetailScreenState extends ConsumerState<RehearsalDetailScreen>
                                     _RehearsalSongCard(
                                       song: song,
                                       member: isMemberSession,
-                                      assignment: isMemberSession
-                                          ? _matchSongAssignment(
-                                              song.songId,
-                                              memberAssignments,
-                                            )
-                                          : null,
                                       onTap: () => context.push(
                                         '/song-detail/${Uri.encodeComponent(song.songId)}',
+                                        extra: song.note,
                                       ),
                                     ),
                                 ],
                               ),
                             const SizedBox(height: 22),
-                            _recordingsAndPracticeSection(
-                              context,
-                              recordingsAsync: recordingsAsync,
-                              submittableAssignment: submittableAssignment,
-                            ),
+                            _recordingsSection(recordingsAsync),
                             const SizedBox(height: 24),
                             const _SacredQuoteFooter(),
                           ],
@@ -665,6 +617,7 @@ class _RehearsalHeroBanner extends StatelessWidget {
 class _OverviewSessionCard extends StatelessWidget {
   const _OverviewSessionCard({
     required this.rehearsal,
+    required this.programName,
     required this.rawAttendanceStatus,
     required this.showOwnAttendance,
     required this.member,
@@ -675,6 +628,7 @@ class _OverviewSessionCard extends StatelessWidget {
   });
 
   final RehearsalSession rehearsal;
+  final String? programName;
   final String? rawAttendanceStatus;
   final bool showOwnAttendance;
   final bool member;
@@ -748,7 +702,9 @@ class _OverviewSessionCard extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      rehearsal.title,
+                      programName == null
+                          ? rehearsal.title
+                          : 'Tập cho $programName',
                       style: AppTypography.headlineSmall.copyWith(
                         color: MemberChoirStyle.ink,
                         fontFamily: MemberChoirStyle.displayFont,
@@ -1060,45 +1016,15 @@ class _RehearsalSongCard extends StatelessWidget {
   const _RehearsalSongCard({
     required this.song,
     required this.member,
-    required this.assignment,
     required this.onTap,
   });
 
   final RehearsalSong song;
   final bool member;
-  final PracticeAssignment? assignment;
   final VoidCallback onTap;
-
-  (Color bg, Color fg, Color border) _assignmentColors(PracticeStatus status) =>
-      switch (status) {
-        PracticeStatus.passed => (
-          AppColors.statusSuccessSoft,
-          AppColors.statusSuccess,
-          const Color(0xFFA7F3D0),
-        ),
-        PracticeStatus.submitted => (
-          const Color(0xFFEFF6FF),
-          AppColors.statusInfo,
-          const Color(0xFFBFDBFE),
-        ),
-        PracticeStatus.needsRevision => (
-          AppColors.statusDangerSoft,
-          AppColors.statusDanger,
-          const Color(0xFFFECACA),
-        ),
-        PracticeStatus.pending => (
-          AppColors.statusWarningSoft,
-          AppColors.statusWarning,
-          const Color(0xFFFDE68A),
-        ),
-      };
 
   @override
   Widget build(BuildContext context) {
-    final note = song.note?.trim() ?? '';
-    final statusBadge = assignment;
-    final vocalPart = assignment?.vocalPart.trim() ?? '';
-
     return Material(
       color: AppColors.surface,
       shape: RoundedRectangleBorder(
@@ -1130,75 +1056,14 @@ class _RehearsalSongCard extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 4,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 8,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            song.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.titleMedium.copyWith(
-                              color: MemberChoirStyle.ink,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        if (statusBadge != null) ...[
-                          Builder(
-                            builder: (_) {
-                              final (bg, fg, border) = _assignmentColors(
-                                statusBadge.status,
-                              );
-                              return Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: bg,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: border),
-                                ),
-                                child: Text(
-                                  statusBadge.status.label,
-                                  style: AppTypography.labelSmall.copyWith(
-                                    fontSize: 10.5,
-                                    color: fg,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ],
-                      ],
-                    ),
-                    if (note.isNotEmpty)
-                      Text(
-                        note,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.bodySmall.copyWith(
-                          color: const Color(0xFF525866),
-                        ),
-                      ),
-                    if (vocalPart.isNotEmpty)
-                      Text(
-                        'Bè luyện tập: $vocalPart',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.labelSmall.copyWith(
-                          color: MemberChoirStyle.accent,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                  ],
+                child: Text(
+                  song.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.titleMedium.copyWith(
+                    color: MemberChoirStyle.ink,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
@@ -1446,82 +1311,6 @@ class _RehearsalRecordingCard extends StatelessWidget {
                   ),
                 ),
               ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PracticeSubmissionCtaCard extends StatelessWidget {
-  const _PracticeSubmissionCtaCard({
-    required this.assignment,
-    required this.onRecord,
-  });
-
-  final PracticeAssignment assignment;
-  final VoidCallback onRecord;
-
-  @override
-  Widget build(BuildContext context) {
-    final vocal = assignment.vocalPart.trim();
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: MemberChoirStyle.panelBorder,
-        boxShadow: [
-          BoxShadow(
-            color: MemberChoirStyle.wine.withValues(alpha: 0.06),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: const BoxDecoration(
-              color: Color(0xFFFBF4F5),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.mic_none_rounded,
-              color: MemberChoirStyle.wine,
-              size: 24,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'Nộp bản thu luyện giọng buổi này',
-            textAlign: TextAlign.center,
-            style: AppTypography.titleMedium.copyWith(
-              color: MemberChoirStyle.ink,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            vocal.isNotEmpty
-                ? 'Bài tập: ${assignment.title} • Bè $vocal'
-                : 'Bài tập: ${assignment.title}',
-            textAlign: TextAlign.center,
-            style: AppTypography.bodySmall.copyWith(
-              color: const Color(0xFF525866),
-            ),
-          ),
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: onRecord,
-              icon: const Icon(Icons.mic_rounded, size: 18),
-              label: const Text('Thu âm ngay (Tối thiểu 5s)'),
             ),
           ),
         ],

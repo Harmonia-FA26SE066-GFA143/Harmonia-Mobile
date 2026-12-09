@@ -15,7 +15,7 @@ import '../../../app/theme/app_typography.dart';
 import '../../../core/di/core_providers.dart';
 import '../../../core/session/session_manager.dart';
 import '../../calendar/data/calendar_repository.dart'
-    show publicAppSettingsProvider;
+    show eventDetailProvider, publicAppSettingsProvider;
 import '../data/notification_dto.dart';
 import 'notification_notifier.dart';
 
@@ -114,6 +114,12 @@ class _NotificationListScreenState
       referenceId: item.referenceId,
     );
     if (target != null) {
+      if (item.type == NotificationType.assignmentNotice) {
+        final segments = Uri.parse(target).pathSegments;
+        if (segments.length == 2 && segments.first == 'event-detail') {
+          ref.invalidate(eventDetailProvider(segments.last));
+        }
+      }
       context.push(target);
       return;
     }

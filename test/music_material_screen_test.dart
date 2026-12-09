@@ -501,7 +501,10 @@ void main() {
         routes: [
           GoRoute(
             path: '/',
-            builder: (_, _) => const SongDetailScreen(songId: 'song-stitch-14'),
+            builder: (_, _) => const SongDetailScreen(
+              songId: 'song-stitch-14',
+              rehearsalNote: 'Giữ nhịp ở đoạn chuyển.',
+            ),
           ),
           GoRoute(
             path: '/interactive-score/:id',
@@ -588,14 +591,15 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
 
-      // Scroll down to separated score, assignment, and director notes sections.
+      // Scroll down to the score, documents and director notes.
       await tester.scrollUntilVisible(find.text('Bản Phổ Tương Tác'), 220);
       await tester.pumpAndSettle();
       expect(find.text('Bản Phổ Tương Tác'), findsOneWidget);
 
-      await tester.scrollUntilVisible(find.text('Phân Công & Tài Liệu'), 220);
+      await tester.scrollUntilVisible(find.text('Tài liệu học'), 220);
       await tester.pumpAndSettle();
-      expect(find.text('Phân Công & Tài Liệu'), findsOneWidget);
+      expect(find.text('Tài liệu học'), findsOneWidget);
+      expect(find.text('Lời ca kiểm thử'), findsOneWidget);
 
       final noteFinder = find.text('Ghi chú & Dặn dò');
       await tester.scrollUntilVisible(noteFinder, 220);
@@ -605,6 +609,7 @@ void main() {
         find.text('Hát rõ phụ âm cuối và lấy hơi trước điệp khúc.'),
         findsOneWidget,
       );
+      expect(find.text('Giữ nhịp ở đoạn chuyển.'), findsOneWidget);
 
       // Verify interactive score flow works.
       final openScoreBtn = find.text('Mở trình phát nốt');
@@ -624,12 +629,8 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
 
-      // Verify bottom CTA bar links to practice submission.
-      final practiceCta = find.text('Tập hát & Thu âm');
-      expect(practiceCta, findsOneWidget);
-      await tester.tap(practiceCta);
-      await tester.pumpAndSettle();
-      expect(find.text('Practice assign-14'), findsOneWidget);
+      expect(find.text('Tập hát & Thu âm'), findsNothing);
+      expect(find.text('Ghi âm nộp'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1345,6 +1346,15 @@ class _StitchSongDetailRepository extends MockMusicRepositoryImpl {
         fileName: 'sheet.pdf',
         fileSizeBytes: 2457600,
         fileUrl: 'https://example.invalid/sheet.pdf',
+        createdAt: '2026-10-10T00:00:00Z',
+      ),
+      music.MusicMaterialDto(
+        id: 'lyrics-14',
+        songId: 'song-stitch-14',
+        materialType: music.MaterialType.lyrics,
+        title: 'Lời ca kiểm thử',
+        fileName: 'lyrics.txt',
+        fileUrl: '',
         createdAt: '2026-10-10T00:00:00Z',
       ),
     ],

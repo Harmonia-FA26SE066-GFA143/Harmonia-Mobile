@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:harmonia_mobile/core/di/core_providers.dart';
 import 'package:harmonia_mobile/core/session/session_manager.dart';
 import 'package:harmonia_mobile/core/storage/secure_storage_service.dart';
+import 'package:harmonia_mobile/features/calendar/data/calendar_member_dto.dart';
+import 'package:harmonia_mobile/features/calendar/data/calendar_repository.dart';
 import 'package:harmonia_mobile/features/lookups/data/lookup_dto.dart';
 import 'package:harmonia_mobile/features/lookups/data/lookups_api_service.dart';
 import 'package:harmonia_mobile/features/practice/data/practice_models.dart';
@@ -113,6 +116,20 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final session = _TestSessionManager();
     addTearDown(session.dispose);
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => const ParticipationHistoryScreen(),
+        ),
+        GoRoute(
+          path: '/event-detail/:id',
+          builder: (_, state) =>
+              Scaffold(body: Text('Chi tiết ${state.pathParameters['id']}')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -120,10 +137,23 @@ void main() {
             MockProfileRepositoryImpl(),
           ),
           practiceRepositoryProvider.overrideWithValue(_HistoryRepository()),
+          eventDetailProvider.overrideWith(
+            (ref, id) async => MemberEventDetail.fromJson({
+              'id': id,
+              'eventDate': '2026-09-20',
+              'massTypeName': 'Lễ Chúa nhật',
+              'time': '09:00',
+              'locationName': 'Nhà nguyện',
+              'assignments': [
+                {'skillId': 'alto', 'skillName': 'Giọng nữ trầm'},
+              ],
+              'rehearsals': [],
+            }),
+          ),
           lookupsApiServiceProvider.overrideWithValue(_HistoryLookups()),
           sessionManagerProvider.overrideWithValue(session),
         ],
-        child: const MaterialApp(home: ParticipationHistoryScreen()),
+        child: MaterialApp.router(routerConfig: router),
       ),
     );
     await tester.pump(const Duration(milliseconds: 250));
@@ -132,7 +162,8 @@ void main() {
     expect(find.text('Mùa phụng vụ'), findsOneWidget);
     expect(find.text('27/09/2026'), findsOneWidget);
     expect(find.text('Phản hồi: Đã xác nhận'), findsOneWidget);
-    final untitledEvent = find.text('Sự kiện phụng vụ');
+    expect(find.text('Phân công: Soprano'), findsOneWidget);
+    final untitledEvent = find.text('Lễ Chúa nhật');
     await tester.ensureVisible(untitledEvent);
     final untitledCard = find.ancestor(
       of: untitledEvent,
@@ -141,6 +172,7 @@ void main() {
     for (final label in [
       '20/09/2026',
       'Phản hồi: Chưa phản hồi',
+      'Phân công: Giọng nữ trầm',
       '0/1',
       'Chưa có bài tập',
     ]) {
@@ -149,6 +181,11 @@ void main() {
         findsOneWidget,
       );
     }
+    await tester.tap(untitledEvent);
+    await tester.pumpAndSettle();
+    expect(find.text('Chi tiết event-02'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Chúa nhật XXVI Thường niên'));
 
     await tester.tap(find.text('Bản thu'));

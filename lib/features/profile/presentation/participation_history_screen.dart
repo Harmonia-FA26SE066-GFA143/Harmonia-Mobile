@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../app/widgets/harmonia_refresh_indicator.dart';
@@ -10,6 +11,7 @@ import '../../../app/theme/app_typography.dart';
 import '../../../app/widgets/app_page_header.dart';
 import '../../../app/widgets/member_choir_visuals.dart';
 import '../../../core/errors/error_messages.dart';
+import '../../calendar/data/calendar_repository.dart';
 import '../../calendar/data/liturgical_models.dart';
 import '../../lookups/data/lookup_dto.dart';
 import '../../lookups/data/lookups_api_service.dart';
@@ -408,147 +410,7 @@ class _ParticipationHistoryContentState
                     }
 
                     final item = _items[index];
-                    final title = item.title.trim();
-                    final eventDate = DateTime.tryParse(item.eventDate);
-                    final response = ParticipationStatus.fromWire(
-                      item.participationStatus,
-                    );
-                    final rehearsalsPercent = item.rehearsalsHeld > 0
-                        ? (item.rehearsalsAttended / item.rehearsalsHeld * 100)
-                              .round()
-                        : null;
-                    final assignmentsPercent = item.assignmentsTotal > 0
-                        ? (item.assignmentsPassed / item.assignmentsTotal * 100)
-                              .round()
-                        : null;
-
-                    return Card(
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        side: MemberChoirStyle.buttonBorder,
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SizedBox(
-                              width: double.infinity,
-                              child: Wrap(
-                                alignment: WrapAlignment.spaceBetween,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                spacing: 8,
-                                runSpacing: 4,
-                                children: [
-                                  if (item.liturgicalSeasonName != null &&
-                                      item
-                                          .liturgicalSeasonName!
-                                          .isNotEmpty) ...[
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 3,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.primary.withValues(
-                                          alpha: 0.1,
-                                        ),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Text(
-                                        item.liturgicalSeasonName!,
-                                        style: AppTypography.labelSmall
-                                            .copyWith(
-                                              color: AppColors.primary,
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                      ),
-                                    ),
-                                  ],
-                                  Text(
-                                    eventDate == null
-                                        ? item.eventDate
-                                        : DateFormat('dd/MM/yyyy')
-                                              .format(eventDate),
-                                    style: AppTypography.labelSmall.copyWith(
-                                      color: AppColors.muted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              title.isEmpty ? 'Sự kiện phụng vụ' : title,
-                              style: AppTypography.titleMedium.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            if (response != ParticipationStatus.unknown) ...[
-                              const SizedBox(height: 6),
-                              Text(
-                                'Phản hồi: ${response.label}',
-                                style: AppTypography.bodySmall,
-                              ),
-                            ],
-                            if (item.servedSkills.isNotEmpty) ...[
-                              const SizedBox(height: 6),
-                              Row(
-                                children: [
-                                  const Icon(
-                                    Icons.mic_rounded,
-                                    size: 16,
-                                    color: AppColors.secondary,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      'Bè / Kỹ năng phục vụ: ${item.servedSkills.join(', ')}',
-                                      style: AppTypography.bodySmall.copyWith(
-                                        color: AppColors.secondary,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                            const SizedBox(height: 12),
-                            const Divider(height: 1),
-                            const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: _buildMetricTile(
-                                    icon: Icons.groups_rounded,
-                                    label: 'Điểm danh buổi tập',
-                                    value: rehearsalsPercent == null
-                                        ? 'Chưa có buổi tập'
-                                        : '${item.rehearsalsAttended}/${item.rehearsalsHeld}',
-                                    percent: rehearsalsPercent,
-                                  ),
-                                ),
-                                Container(
-                                  width: 1,
-                                  height: 36,
-                                  color: AppColors.border,
-                                ),
-                                Expanded(
-                                  child: _buildMetricTile(
-                                    icon: Icons.check_circle_outline_rounded,
-                                    label: 'Bài tập đạt',
-                                    value: assignmentsPercent == null
-                                        ? 'Chưa có bài tập'
-                                        : '${item.assignmentsPassed}/${item.assignmentsTotal}',
-                                    percent: assignmentsPercent,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
+                    return _ParticipationHistoryCard(item: item);
                   },
                 ),
               );
@@ -556,6 +418,171 @@ class _ParticipationHistoryContentState
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ParticipationHistoryCard extends ConsumerWidget {
+  const _ParticipationHistoryCard({required this.item});
+
+  final ParticipationHistoryDto item;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final savedTitle = item.title.trim();
+    final eventId = item.eventId.trim();
+    final detail =
+        eventId.isNotEmpty && (savedTitle.isEmpty || item.servedSkills.isEmpty)
+        ? ref.watch(eventDetailProvider(eventId)).value
+        : null;
+    final title = savedTitle.isEmpty
+        ? detail?.event.title ?? 'Sự kiện phụng vụ'
+        : savedTitle;
+    final assignedSkills = item.servedSkills.isNotEmpty
+        ? item.servedSkills.join(', ')
+        : detail?.event.assignedVocalPart.trim() ?? '';
+    final eventDate = DateTime.tryParse(item.eventDate);
+    final response = ParticipationStatus.fromWire(item.participationStatus);
+    final rehearsalsPercent = item.rehearsalsHeld > 0
+        ? (item.rehearsalsAttended / item.rehearsalsHeld * 100).round()
+        : null;
+    final assignmentsPercent = item.assignmentsTotal > 0
+        ? (item.assignmentsPassed / item.assignmentsTotal * 100).round()
+        : null;
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: MemberChoirStyle.buttonBorder,
+      ),
+      child: InkWell(
+        onTap: eventId.isEmpty
+            ? null
+            : () => context.push('/event-detail/$eventId'),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    if (item.liturgicalSeasonName != null &&
+                        item.liturgicalSeasonName!.isNotEmpty) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          item.liturgicalSeasonName!,
+                          style: AppTypography.labelSmall.copyWith(
+                            color: AppColors.primary,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
+                    Text(
+                      eventDate == null
+                          ? item.eventDate
+                          : DateFormat('dd/MM/yyyy').format(eventDate),
+                      style: AppTypography.labelSmall.copyWith(
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: AppTypography.titleMedium.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  if (eventId.isNotEmpty)
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      color: AppColors.primary,
+                    ),
+                ],
+              ),
+              if (response != ParticipationStatus.unknown) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Phản hồi: ${response.label}',
+                  style: AppTypography.bodySmall,
+                ),
+              ],
+              if (assignedSkills.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.mic_rounded,
+                      size: 16,
+                      color: AppColors.secondary,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Phân công: $assignedSkills',
+                        style: AppTypography.bodySmall.copyWith(
+                          color: AppColors.secondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 12),
+              const Divider(height: 1),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: _buildMetricTile(
+                      icon: Icons.groups_rounded,
+                      label: 'Điểm danh buổi tập',
+                      value: rehearsalsPercent == null
+                          ? 'Chưa có buổi tập'
+                          : '${item.rehearsalsAttended}/${item.rehearsalsHeld}',
+                      percent: rehearsalsPercent,
+                    ),
+                  ),
+                  Container(width: 1, height: 36, color: AppColors.border),
+                  Expanded(
+                    child: _buildMetricTile(
+                      icon: Icons.check_circle_outline_rounded,
+                      label: 'Bài tập đạt',
+                      value: assignmentsPercent == null
+                          ? 'Chưa có bài tập'
+                          : '${item.assignmentsPassed}/${item.assignmentsTotal}',
+                      percent: assignmentsPercent,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

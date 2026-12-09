@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart' hide MaterialType;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
 import '../../../app/widgets/harmonia_refresh_indicator.dart';
 import '../../../app/theme/app_colors.dart';
@@ -14,8 +13,6 @@ import '../../../app/widgets/stitch_entrance.dart';
 import '../../../core/errors/error_messages.dart';
 import '../../calendar/data/calendar_repository.dart'
     show publicAppSettingsProvider;
-import '../../practice/data/practice_models.dart';
-import '../../practice/data/practice_repository.dart';
 import '../data/music_dto.dart';
 import '../data/song_models.dart' show SongListItem;
 import 'music_library_notifier.dart';
@@ -23,9 +20,10 @@ import 'music_tile_icon.dart';
 import 'reference_audio_panel.dart';
 
 class SongDetailScreen extends ConsumerWidget {
-  const SongDetailScreen({super.key, required this.songId});
+  const SongDetailScreen({super.key, required this.songId, this.rehearsalNote});
 
   final String songId;
+  final String? rehearsalNote;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -35,26 +33,12 @@ class SongDetailScreen extends ConsumerWidget {
     final choirName =
         ref.watch(publicAppSettingsProvider).asData?.value.choirName.trim() ??
         '';
-    final assignment = song == null
-        ? null
-        : ref
-              .watch(practiceListNotifierProvider)
-              .asData
-              ?.value
-              .items
-              .where((item) => item.songId == songId)
-              .firstOrNull;
     final sheet = song?.materials
         .where((item) => item.materialType == MaterialType.sheetMusic)
         .firstOrNull;
     final score = song?.materials
         .where((item) => item.materialType == MaterialType.interactiveScore)
         .firstOrNull;
-
-    void openPractice() {
-      if (assignment == null) return;
-      context.push('/practice-detail/${Uri.encodeComponent(assignment.id)}');
-    }
 
     final scaffold = Scaffold(
       backgroundColor: AppColors.background,
@@ -147,8 +131,7 @@ class SongDetailScreen extends ConsumerWidget {
               final hasDirectorNote =
                   song.lyrics.trim().isNotEmpty ||
                   (song.note?.trim().isNotEmpty == true) ||
-                  (assignment?.instruction.trim().isNotEmpty == true) ||
-                  (assignment?.feedbackComment?.trim().isNotEmpty == true);
+                  (rehearsalNote?.trim().isNotEmpty == true);
 
               return HarmoniaRefreshIndicator(
                 color: MemberChoirStyle.wine,
@@ -187,21 +170,20 @@ class SongDetailScreen extends ConsumerWidget {
                         ),
                       ),
                     ],
-                    if (assignment != null ||
-                        documents.isNotEmpty ||
-                        song.materials.isEmpty) ...[
+                    if (documents.isNotEmpty || song.materials.isEmpty) ...[
                       const SizedBox(height: 16),
-                      _AssignmentAndDocumentsSection(
+                      _DocumentsSection(
                         songId: songId,
                         songHasNoMaterials: song.materials.isEmpty,
-                        assignment: assignment,
                         documents: documents,
-                        onOpenPractice: openPractice,
                       ),
                     ],
                     if (hasDirectorNote) ...[
                       const SizedBox(height: 16),
-                      _DirectorNoteSection(song: song, assignment: assignment),
+                      _DirectorNoteSection(
+                        song: song,
+                        rehearsalNote: rehearsalNote,
+                      ),
                     ],
                   ],
                 ),
@@ -210,7 +192,7 @@ class SongDetailScreen extends ConsumerWidget {
           ),
         ),
       ),
-      bottomNavigationBar: assignment == null && sheet == null && score == null
+      bottomNavigationBar: sheet == null && score == null
           ? null
           : DecoratedBox(
               decoration: BoxDecoration(
@@ -230,38 +212,6 @@ class SongDetailScreen extends ConsumerWidget {
                 child: Row(
                   spacing: 12,
                   children: [
-                    if (assignment != null)
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: openPractice,
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: MemberChoirStyle.accent,
-                            backgroundColor: MemberChoirStyle.accent.withValues(
-                              alpha: 0.05,
-                            ),
-                            side: const BorderSide(
-                              color: MemberChoirStyle.accent,
-                            ),
-                            minimumSize: const Size(0, 44),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 10,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          icon: const Icon(Icons.mic_rounded, size: 18),
-                          label: const Text(
-                            'Tập hát & Thu âm',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ),
                     if (sheet != null || score != null)
                       Expanded(
                         child: FilledButton.icon(
@@ -864,179 +814,44 @@ class _ScoreAndSheetSection extends StatelessWidget {
   }
 }
 
-class _AssignmentAndDocumentsSection extends StatelessWidget {
-  const _AssignmentAndDocumentsSection({
+class _DocumentsSection extends StatelessWidget {
+  const _DocumentsSection({
     required this.songId,
     required this.songHasNoMaterials,
-    required this.assignment,
     required this.documents,
-    required this.onOpenPractice,
   });
 
   final String songId;
   final bool songHasNoMaterials;
-  final PracticeAssignment? assignment;
   final List<MusicMaterialDto> documents;
-  final VoidCallback onOpenPractice;
 
   @override
   Widget build(BuildContext context) {
-    final badgeBg = assignment?.status == PracticeStatus.passed
-        ? const Color(0xFFECFDF5)
-        : const Color(0xFFFFFBEB);
-    final badgeFg = assignment?.status == PracticeStatus.passed
-        ? const Color(0xFF065F46)
-        : const Color(0xFF92400E);
-    final badgeBorder = assignment?.status == PracticeStatus.passed
-        ? const Color(0xFFA7F3D0)
-        : const Color(0xFFFDE68A);
-
     return _SongCardShell(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
         children: [
-          Wrap(
+          Row(
             spacing: 8,
-            runSpacing: 6,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 8,
-                children: [
-                  const Icon(
-                    Icons.assignment_ind_rounded,
-                    size: 22,
-                    color: MemberChoirStyle.accent,
-                  ),
-                  Flexible(
-                    child: Text(
-                      'Phân Công & Tài Liệu',
-                      style: AppTypography.titleMedium.copyWith(
-                        color: const Color(0xFF111C2D),
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
+              const Icon(
+                Icons.description_outlined,
+                size: 22,
+                color: MemberChoirStyle.accent,
               ),
-              if (assignment != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: badgeBg,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: badgeBorder),
-                  ),
-                  child: Text(
-                    assignment!.status.label,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: badgeFg,
-                    ),
+              Expanded(
+                child: Text(
+                  'Tài liệu học',
+                  style: AppTypography.titleMedium.copyWith(
+                    color: const Color(0xFF111C2D),
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
+              ),
             ],
           ),
-          if (assignment != null)
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: MemberChoirStyle.paper,
-                borderRadius: BorderRadius.circular(12),
-                border: MemberChoirStyle.panelBorder,
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                spacing: 10,
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    alignment: Alignment.center,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFF1B2541),
-                      shape: BoxShape.circle,
-                    ),
-                    child: assignment!.vocalPart.trim().isNotEmpty
-                        ? Text(
-                            assignment!.vocalPart.trim()[0].toUpperCase(),
-                            style: const TextStyle(
-                              color: Color(0xFFFECE57),
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15,
-                            ),
-                          )
-                        : const Icon(
-                            Icons.mic_none_rounded,
-                            color: Color(0xFFFECE57),
-                            size: 18,
-                          ),
-                  ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          assignment!.title,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF111C2D),
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          [
-                            if (assignment!.vocalPart.trim().isNotEmpty)
-                              'Bè: ${assignment!.vocalPart.trim()}',
-                            'Hạn: ${DateFormat('dd/MM/yyyy').format(assignment!.dueDate.toLocal())}',
-                          ].join(' • '),
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFF76767E),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: onOpenPractice,
-                    style: TextButton.styleFrom(
-                      foregroundColor: MemberChoirStyle.accent,
-                      backgroundColor: MemberChoirStyle.accent.withValues(
-                        alpha: 0.10,
-                      ),
-                      minimumSize: const Size(0, 34),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    child: Text(
-                      assignment!.status == PracticeStatus.passed
-                          ? 'Xem bài tập'
-                          : 'Ghi âm nộp',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
           if (songHasNoMaterials)
             Container(
               padding: const EdgeInsets.all(12),
@@ -1060,17 +875,18 @@ class _AssignmentAndDocumentsSection extends StatelessWidget {
 }
 
 class _DirectorNoteSection extends StatelessWidget {
-  const _DirectorNoteSection({required this.song, this.assignment});
+  const _DirectorNoteSection({required this.song, this.rehearsalNote});
 
   final SongListItem song;
-  final PracticeAssignment? assignment;
+  final String? rehearsalNote;
 
   @override
   Widget build(BuildContext context) {
-    final mainNote = song.lyrics.trim();
-    final itemNote = song.note?.trim() ?? '';
-    final instruction = assignment?.instruction.trim() ?? '';
-    final feedback = assignment?.feedbackComment?.trim() ?? '';
+    final notes = {
+      song.lyrics.trim(),
+      song.note?.trim() ?? '',
+      rehearsalNote?.trim() ?? '',
+    }.where((note) => note.isNotEmpty);
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -1119,19 +935,7 @@ class _DirectorNoteSection extends StatelessWidget {
                     ),
                   ],
                 ),
-                if (mainNote.isNotEmpty) _noteQuote(mainNote),
-                if (itemNote.isNotEmpty && itemNote != mainNote)
-                  _noteQuote(itemNote),
-                if (instruction.isNotEmpty &&
-                    instruction != mainNote &&
-                    instruction != itemNote)
-                  _noteQuote('Hướng dẫn tập: $instruction'),
-                if (feedback.isNotEmpty)
-                  _noteQuote(
-                    assignment?.feedbackDate != null
-                        ? 'Nhận xét (${DateFormat('dd/MM/yyyy').format(assignment!.feedbackDate!.toLocal())}): $feedback'
-                        : 'Nhận xét: $feedback',
-                  ),
+                for (final note in notes) _noteQuote(note),
               ],
             ),
           ),

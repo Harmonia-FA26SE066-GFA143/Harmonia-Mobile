@@ -16,8 +16,6 @@ import '../../../app/widgets/stitch_entrance.dart';
 import '../../../core/di/core_providers.dart';
 import '../../../core/errors/app_exceptions.dart';
 import '../../../core/errors/error_messages.dart';
-import '../../practice/data/practice_repository.dart'
-    show practiceListNotifierProvider;
 import '../data/music_dto.dart';
 import '../data/music_file_loader.dart';
 import '../data/music_repository.dart';
@@ -461,15 +459,6 @@ class _MusicMaterialScreenState extends ConsumerState<MusicMaterialScreen> {
         : isAudio
         ? 'Phát audio mẫu'
         : 'Mở bản phổ';
-    final assignment = isPdf
-        ? null
-        : ref
-              .watch(practiceListNotifierProvider)
-              .asData
-              ?.value
-              .items
-              .where((item) => item.songId == material.songId)
-              .firstOrNull;
     final progress = material.learningStatus;
     final progressFill = switch (progress) {
       LearningStatus.learned => AppColors.statusSuccessSoft,
@@ -725,16 +714,6 @@ class _MusicMaterialScreenState extends ConsumerState<MusicMaterialScreen> {
                 ),
               ],
             ),
-          ),
-        ],
-        if (assignment != null) ...[
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: () => context.push(
-              '/practice-detail/${Uri.encodeComponent(assignment.id)}',
-            ),
-            icon: const Icon(Icons.mic_none_rounded),
-            label: const Text('Tập hát & Thu âm'),
           ),
         ],
       ],

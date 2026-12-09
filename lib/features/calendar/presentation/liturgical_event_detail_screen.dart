@@ -24,7 +24,7 @@ class LiturgicalEventDetailScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final detailState = ref.watch(eventDetailProvider(eventId));
     final songListAsync = ref.watch(eventApprovedSongListProvider(eventId));
-    const pageTitle = Text('Chi tiết phục vụ');
+    const pageTitle = Text('Chi tiết phụng vụ');
     if (detailState.isLoading) {
       return Scaffold(
         backgroundColor: AppColors.background,
@@ -362,13 +362,19 @@ class LiturgicalEventDetailScreen extends ConsumerWidget {
                                           child: _ParticipationOption(
                                             label: label,
                                             status: status,
-                                            onPressed: () =>
-                                                showParticipationPrompt(
-                                                  context,
-                                                  ref,
-                                                  event,
-                                                  status,
-                                                ),
+                                            onPressed:
+                                                status ==
+                                                        ParticipationStatus
+                                                            .confirmed &&
+                                                    event.participationStatus ==
+                                                        status
+                                                ? null
+                                                : () => showParticipationPrompt(
+                                                    context,
+                                                    ref,
+                                                    event,
+                                                    status,
+                                                  ),
                                           ),
                                         ),
                                     ],
@@ -459,7 +465,16 @@ class LiturgicalEventDetailScreen extends ConsumerWidget {
                                         clipBehavior: Clip.antiAlias,
                                         child: InkWell(
                                           onTap: () => context.push(
-                                            '/rehearsal/${Uri.encodeComponent(item.rehearsal.id)}',
+                                            Uri(
+                                              pathSegments: [
+                                                '',
+                                                'rehearsal',
+                                                item.rehearsal.id,
+                                              ],
+                                              queryParameters: {
+                                                'eventId': event.id,
+                                              },
+                                            ).toString(),
                                           ),
                                           child: Padding(
                                             padding: const EdgeInsets.all(12),
@@ -879,7 +894,7 @@ class _ParticipationOption extends StatelessWidget {
 
   final String label;
   final ParticipationStatus status;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
@@ -890,7 +905,11 @@ class _ParticipationOption extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
         backgroundColor: Colors.white,
         foregroundColor: MemberChoirStyle.ink,
-        side: MemberChoirStyle.buttonBorder,
+        disabledBackgroundColor: AppColors.surfaceContainerLow,
+        disabledForegroundColor: AppColors.muted,
+        side: onPressed == null
+            ? const BorderSide(color: AppColors.border)
+            : MemberChoirStyle.buttonBorder,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       child: Column(
