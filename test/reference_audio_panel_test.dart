@@ -87,8 +87,20 @@ void main() {
       ),
     );
 
+    Future<void> waitForPlayback() async {
+      // Flush both widget microtasks and platform event-channel callbacks.
+      for (var attempt = 0; attempt < 20; attempt++) {
+        await tester.pump();
+        if (find.bySemanticsLabel('Tạm dừng').evaluate().isNotEmpty) return;
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+      }
+      expect(find.bySemanticsLabel('Tạm dừng'), findsOneWidget);
+    }
+
     await tester.tap(find.bySemanticsLabel('Phát bản mẫu'));
-    await tester.pumpAndSettle();
+    await waitForPlayback();
     await tester.tap(find.bySemanticsLabel('Tạm dừng'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Tới 10 giây'));
@@ -99,7 +111,7 @@ void main() {
     expect(find.textContaining('Không thể tua bản mẫu.'), findsOneWidget);
     expect(calls, contains('release'));
     await tester.tap(find.bySemanticsLabel('Phát bản mẫu'));
-    await tester.pumpAndSettle();
+    await waitForPlayback();
 
     expect(repository.requests, 2);
     expect(calls.where((call) => call == 'setSourceUrl'), hasLength(2));
