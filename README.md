@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Ứng dụng di động hỗ trợ ca đoàn chuẩn bị cho Thánh lễ.</b><br />
-  Ca viên xem lịch, tập hát và gửi bản thu. Ca trưởng điều phối ca đoàn và cha xứ công bố chương trình, duyệt bài hát.
+  Ca viên xem lịch, tập hát và gửi bản thu.
 </p>
 
 <p align="center">
@@ -21,17 +21,15 @@
 
 ## Harmonia là gì
 
-Harmonia nối **lịch phụng vụ của cha xứ** với **việc chuẩn bị của ca đoàn**. Sau khi cha xứ công bố chương trình, ca trưởng có thể đề xuất bài hát, lên lịch tập và phân công. Ca viên theo dõi lịch, xác nhận tham gia và chuẩn bị theo bài hát, tài liệu hoặc bài tập được giao.
+Harmonia giúp **ca viên** theo dõi **lịch phụng vụ và việc chuẩn bị của ca đoàn**. Ca viên xem chương trình đã công bố, xác nhận tham gia, xem phân công và chuẩn bị theo bài hát, tài liệu hoặc bài tập được giao.
 
-> Mobile phục vụ ca viên, ca trưởng và cha xứ. Quản trị viên dùng Harmonia Web.
+> Mobile phục vụ ca viên. Quản trị viên dùng Harmonia Web.
 
 ## Ai dùng và dùng để làm gì
 
 | Vai trò | Không gian | Công việc chính |
 | --- | --- | --- |
 | **Ca viên** (`ChoirMember`) | Lịch, Tài liệu, Luyện tập | Xem chương trình đã công bố và bài hát đã duyệt, xác nhận tham gia, xem phân công và buổi tập, học tài liệu, thu âm nộp bài, xem nhận xét và quản lý hồ sơ, kỹ năng, yêu cầu vào hoặc chuyển ca đoàn. |
-| **Ca trưởng** (`ChoirDirector`) | Quản lý (`/manage`) | Đề xuất danh sách bài hát, mời tham gia, phân công, quản lý buổi tập và điểm danh, giao bài và chấm bản thu, duyệt kỹ năng và quản lý kho bài hát. |
-| **Cha xứ** (`ParishPriest`) | Phê duyệt (`/approvals`) | Tạo và công bố chương trình phụng vụ, duyệt danh sách bài hát, xem chương trình và trao đổi với ca trưởng. |
 
 Tài khoản do Harmonia cấp. Sau khi đăng nhập, vai trò và phạm vi ca đoàn được xác định theo phản hồi từ backend.
 
@@ -45,7 +43,7 @@ Tài khoản do Harmonia cấp. Sau khi đăng nhập, vai trò và phạm vi ca
 
 ## Thiết kế
 
-Mobile dùng nhận diện Harmonia với đỏ rượu `#8E3B4B`, nền giấy ngà `#F5F0E8` và phông chữ **Be Vietnam Pro** làm mặc định. Các mục trên thanh điều hướng thay đổi theo vai trò. Theme và typography dùng chung nằm trong `lib/app/theme/`. [Theme](lib/app/theme/app_theme.dart) · [Màu sắc](lib/app/theme/app_colors.dart)
+Mobile dùng nhận diện Harmonia với đỏ rượu `#8E3B4B`, nền giấy ngà `#F5F0E8` và phông chữ **Be Vietnam Pro** làm mặc định. Các mục điều hướng chính dành cho ca viên gồm Lịch, Tài liệu và Luyện tập. Theme và typography dùng chung nằm trong `lib/app/theme/`. [Theme](lib/app/theme/app_theme.dart) · [Màu sắc](lib/app/theme/app_colors.dart)
 
 ## Công nghệ
 
