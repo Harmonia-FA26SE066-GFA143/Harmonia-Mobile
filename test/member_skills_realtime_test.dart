@@ -61,6 +61,8 @@ class _SkillLookups extends LookupsApiService {
 }
 
 class _Profiles extends MockProfileRepositoryImpl {
+  final declarationRequests = <String>[];
+  final failDeclarationsOnce = <String>{};
   @override
   Future<MemberSkill> declareNewSkill({
     required String skillId,
@@ -68,6 +70,10 @@ class _Profiles extends MockProfileRepositoryImpl {
     String? categoryName,
     String? note,
   }) async {
+    declarationRequests.add(skillId);
+    if (failDeclarationsOnce.remove(skillId)) {
+      throw StateError('Declaration unavailable');
+    }
     final result = await super.declareNewSkill(skillId: skillId, name: name);
     skills = [...skills, result];
     return result;
@@ -350,75 +356,93 @@ void main() {
     },
   );
 
-  testWidgets(
-    'the skill dropdown can select the last catalog item on a narrow phone',
-    (tester) async {
-      tester.view.physicalSize = const Size(360, 720);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  for (final partialFailure in [false, true]) {
+    testWidgets(
+      'multiple skills can be submitted on a narrow phone; partial failure=$partialFailure',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 720);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            theme: AppTheme.lightTheme,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context)
-                  .copyWith(textScaler: const TextScaler.linear(1.3)),
-              child: child!,
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: const TextScaler.linear(1.3)),
+                child: child!,
+              ),
+              home: const ProfileScreen(),
             ),
-            home: const ProfileScreen(),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      final declare = find.text('Khai báo');
-      await tester.scrollUntilVisible(declare, 150);
-      await tester.pumpAndSettle();
-      await tester.tap(declare);
-      await tester.pumpAndSettle();
-      expect(find.text('Khai báo kỹ năng mới'), findsOneWidget);
-      expect(find.text('Cấp độ năng lực'), findsNothing);
-      expect(
-        find.text(
-          'Hãy cập nhật giới tính trong hồ sơ để khai báo kỹ năng này.',
-        ),
-        findsOneWidget,
-      );
-      final submit = find.widgetWithText(FilledButton, 'Gửi bản khai kỹ năng');
-      expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+        final declare = find.text('Khai báo');
+        await tester.scrollUntilVisible(declare, 150);
+        await tester.pumpAndSettle();
+        await tester.tap(declare);
+        await tester.pumpAndSettle();
+        expect(find.text('Khai báo kỹ năng mới'), findsOneWidget);
+        expect(find.text('Cấp độ năng lực'), findsNothing);
+        expect(
+          find.text(
+            'Hãy cập nhật giới tính trong hồ sơ để khai báo kỹ năng này.',
+          ),
+          findsOneWidget,
+        );
+        final submit = find.widgetWithText(
+          FilledButton,
+          'Gửi bản khai kỹ năng (0)',
+        );
+        expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+        final restricted = find.widgetWithText(
+          CheckboxListTile,
+          'Xướng đáp ca',
+        );
+        expect(tester.widget<CheckboxListTile>(restricted).onChanged, isNull);
+        final firstSkill = find.widgetWithText(CheckboxListTile, 'Giọng 1');
+        await tester.ensureVisible(firstSkill);
+        await tester.tap(firstSkill);
+        await tester.pumpAndSettle();
+        final organ = find.widgetWithText(CheckboxListTile, 'Đàn organ');
+        expect(organ.hitTestable(), findsNothing);
+        await tester.ensureVisible(organ);
+        await tester.tap(organ);
+        await tester.pumpAndSettle();
+        if (partialFailure) profiles.failDeclarationsOnce.add('organ');
+        await tester.tap(find.text('Gửi bản khai kỹ năng (2)'));
+        await tester.pumpAndSettle();
 
-      final skillField = find.byType(DropdownButtonFormField<SkillDto>);
-      await tester.tap(skillField);
-      await tester.pumpAndSettle();
-      final firstSkill = find.widgetWithText(
-        DropdownMenuItem<SkillDto>,
-        'Xướng đáp ca',
-      );
-      final menu = find.byWidget(
-        tester.widget(
-          find.ancestor(of: firstSkill, matching: find.byType(Scrollable)),
-        ),
-      );
-      final organ = find.widgetWithText(
-        DropdownMenuItem<SkillDto>,
-        'Đàn organ',
-      );
-      expect(organ.hitTestable(), findsNothing);
-      await tester.scrollUntilVisible(organ, 140, scrollable: menu);
-      await tester.tap(organ);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Gửi bản khai kỹ năng'));
-      await tester.pumpAndSettle();
+        if (partialFailure) {
+          expect(find.text('Khai báo kỹ năng mới'), findsOneWidget);
+          expect(find.textContaining('Chưa gửi được:'), findsOneWidget);
+          expect(
+            find.widgetWithText(CheckboxListTile, 'Giọng 1'),
+            findsNothing,
+          );
+          await tester.tap(find.text('Gửi bản khai kỹ năng (1)'));
+          await tester.pumpAndSettle();
+        }
 
-      expect(find.text('Khai báo kỹ năng mới'), findsNothing);
-      expect(profiles.skills.last.skillId, 'organ');
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
+        expect(find.text('Khai báo kỹ năng mới'), findsNothing);
+        expect(profiles.skills.last.skillId, 'organ');
+        expect(
+          profiles.declarationRequests,
+          partialFailure ? ['voice-1', 'organ', 'organ'] : ['voice-1', 'organ'],
+        );
+        expect(
+          profiles.skills.where((skill) => skill.skillId == 'voice-1'),
+          hasLength(1),
+        );
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
 
   testWidgets('returning from background catches up a missed approval', (
     tester,

@@ -571,7 +571,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     ProfileRepository repo,
     MemberGender? memberGender,
   ) {
-    SkillDto? selectedSkill;
+    final selectedSkills = <String, SkillDto>{};
+    final submittedSkillIds = <String>{};
     String? evidencePath;
     String? evidenceFileName;
     final session = ref.read(sessionManagerProvider);
@@ -599,31 +600,23 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           builder: (context, snapshot) => StatefulBuilder(
             builder: (context, setModalState) {
               final loading = snapshot.connectionState != ConnectionState.done;
-              final availableSkills = snapshot.data ?? const <SkillDto>[];
-              selectedSkill ??= availableSkills.firstOrNull;
-              final requiredGender = selectedSkill?.gender;
-              final genderError = requiredGender == null
+              final availableSkills = (snapshot.data ?? const <SkillDto>[])
+                  .where((skill) => !submittedSkillIds.contains(skill.id))
+                  .toList();
+              String? genderErrorFor(SkillDto skill) => skill.gender == null
                   ? null
                   : memberGender == null
                   ? 'MEMBER_SKILL_GENDER_REQUIRED'
-                  : memberGender != requiredGender
+                  : memberGender != skill.gender
                   ? 'MEMBER_SKILL_GENDER_MISMATCH'
                   : null;
-              final canSubmit =
-                  !isSubmitting && selectedSkill != null && genderError == null;
-              final choiceDecoration = InputDecoration(
-                fillColor: AppColors.surface,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              );
+              final canSubmit = !isSubmitting && selectedSkills.isNotEmpty;
               void close() => Navigator.of(context).pop();
 
               Future<void> submit() async {
-                final skill = selectedSkill;
+                final choices = selectedSkills.values.toList();
                 if (isSubmitting ||
-                    skill == null ||
-                    genderError != null ||
+                    choices.isEmpty ||
                     session.sessionEpoch != epoch) {
                   return;
                 }
@@ -633,58 +626,86 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   errorMessage = null;
                 });
 
-                try {
-                  final declared = await repo.declareNewSkill(
-                    skillId: skill.id,
-                    name: skill.name,
-                  );
+                final failures = <String>[];
+                final uploadFailures = <String>[];
+                var submitted = 0;
+                for (final skill in choices) {
                   if (!mounted ||
                       !context.mounted ||
                       session.sessionEpoch != epoch) {
                     return;
                   }
-                  final evidence = evidencePath;
-                  Object? uploadError;
-                  if (evidence != null) {
-                    try {
-                      await repo.uploadSkillEvidence(
-                        id: declared.id,
-                        filePath: evidence,
-                      );
-                    } catch (error) {
-                      uploadError = error;
+                  try {
+                    final declared = await repo.declareNewSkill(
+                      skillId: skill.id,
+                      name: skill.name,
+                    );
+                    if (!mounted ||
+                        !context.mounted ||
+                        session.sessionEpoch != epoch) {
+                      return;
                     }
+                    final evidence = evidencePath;
+                    if (evidence != null) {
+                      try {
+                        await repo.uploadSkillEvidence(
+                          id: declared.id,
+                          filePath: evidence,
+                        );
+                      } catch (error) {
+                        uploadFailures.add(
+                          '${skill.name}: ${ErrorMessages.forException(error)}',
+                        );
+                      }
+                    }
+                    if (!mounted ||
+                        !context.mounted ||
+                        session.sessionEpoch != epoch) {
+                      return;
+                    }
+                    submitted++;
+                    submittedSkillIds.add(skill.id);
+                    selectedSkills.remove(skill.id);
+                  } catch (error) {
+                    if (!context.mounted || session.sessionEpoch != epoch) {
+                      return;
+                    }
+                    failures.add(
+                      '${skill.name}: ${ErrorMessages.forException(error)}',
+                    );
                   }
-                  if (!mounted ||
-                      !context.mounted ||
-                      session.sessionEpoch != epoch) {
-                    return;
-                  }
-                  close();
+                }
+                if (!mounted ||
+                    !context.mounted ||
+                    session.sessionEpoch != epoch) {
+                  return;
+                }
+                if (submitted > 0) {
                   ref.invalidate(currentMemberSkillsProvider);
                   unawaited(
                     ref.read(memberSkillsNotifierProvider.notifier).refresh(),
                   );
+                }
+                final evidenceWarning = uploadFailures.isEmpty
+                    ? ''
+                    : '\nMinh chứng chưa tải lên: ${uploadFailures.join('; ')}. Mở kỹ năng vừa khai báo để thử gửi lại minh chứng.';
+                if (failures.isEmpty) {
+                  close();
                   messenger.showSnackBar(
                     SnackBar(
                       content: Text(
-                        uploadError != null
-                            ? 'Bản khai đã gửi, nhưng minh chứng chưa tải lên: ${ErrorMessages.forException(uploadError)}. Mở kỹ năng vừa khai báo để thử gửi lại.'
-                            : evidence == null
-                            ? 'Đã gửi bản khai kỹ năng thành công! Đang chờ duyệt.'
-                            : 'Đã gửi bản khai và minh chứng thành công. Đang chờ duyệt.',
+                        'Đã gửi $submitted bản khai kỹ năng. Đang chờ duyệt.$evidenceWarning',
                       ),
-                      backgroundColor: uploadError == null
+                      backgroundColor: uploadFailures.isEmpty
                           ? AppColors.statusSuccess
                           : null,
                     ),
                   );
-                } catch (error) {
-                  if (!context.mounted || session.sessionEpoch != epoch) return;
+                } else {
                   setModalState(() {
                     isSubmitting = false;
                     errorMessage =
-                        'Không thể gửi bản khai: ${ErrorMessages.forException(error)}';
+                        'Đã gửi $submitted bản khai. Chưa gửi được:\n${failures.join('\n')}$evidenceWarning';
                   });
                 }
               }
@@ -729,7 +750,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                             ),
                                       ),
                                       Text(
-                                        'Bản khai sẽ được gửi tới Ca trưởng xem xét và phê duyệt.',
+                                        'Chọn một hoặc nhiều kỹ năng để gửi tới Ca trưởng xem xét và phê duyệt.',
                                         style: AppTypography.bodySmall.copyWith(
                                           color: AppColors.muted,
                                         ),
@@ -782,71 +803,55 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                       ),
                                     )
                                   else
-                                    DropdownButtonFormField<SkillDto>(
-                                      icon: MemberChoirStyle.choiceIcon,
-                                      iconEnabledColor: MemberChoirStyle.wine,
-                                      initialValue: selectedSkill,
-                                      isExpanded: true,
-                                      itemHeight: null,
-                                      decoration:
-                                          MemberChoirStyle.choiceDecoration(
-                                            choiceDecoration.copyWith(
-                                              prefixIcon: const Icon(
-                                                Icons.music_note_rounded,
-                                                color: MemberChoirStyle.wine,
-                                              ),
-                                            ),
-                                          ),
-                                      selectedItemBuilder: (_) => [
+                                    Column(
+                                      children: [
                                         for (final skill in availableSkills)
-                                          Text(
-                                            skill.name,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                      ],
-                                      items: [
-                                        for (final skill in availableSkills)
-                                          DropdownMenuItem(
-                                            value: skill,
-                                            child: Column(
-                                              mainAxisSize: MainAxisSize.min,
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(skill.name),
+                                          CheckboxListTile(
+                                            contentPadding: EdgeInsets.zero,
+                                            controlAffinity:
+                                                ListTileControlAffinity.leading,
+                                            title: Text(skill.name),
+                                            subtitle: Text(
+                                              [
                                                 if (skill.description
-                                                    case final description?
-                                                    when description
-                                                        .trim()
-                                                        .isNotEmpty)
-                                                  Text(
-                                                    description,
-                                                    style:
-                                                        AppTypography.bodySmall,
+                                                        ?.trim()
+                                                        .isNotEmpty ==
+                                                    true)
+                                                  skill.description!,
+                                                if (genderErrorFor(skill)
+                                                    case final code?)
+                                                  ErrorMessages.getMessage(
+                                                    code,
                                                   ),
-                                              ],
+                                              ].join('\n'),
                                             ),
+                                            value: selectedSkills.containsKey(
+                                              skill.id,
+                                            ),
+                                            onChanged:
+                                                isSubmitting ||
+                                                    genderErrorFor(skill) !=
+                                                        null
+                                                ? null
+                                                : (
+                                                    selected,
+                                                  ) => setModalState(() {
+                                                    if (selected == true) {
+                                                      selectedSkills[skill.id] =
+                                                          skill;
+                                                    } else {
+                                                      selectedSkills.remove(
+                                                        skill.id,
+                                                      );
+                                                    }
+                                                    errorMessage = null;
+                                                  }),
                                           ),
                                       ],
-                                      onChanged: isSubmitting
-                                          ? null
-                                          : (skill) => setModalState(() {
-                                              selectedSkill = skill;
-                                              errorMessage = null;
-                                            }),
                                     ),
-                                  if (genderError != null) ...[
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      ErrorMessages.getMessage(genderError),
-                                      style: AppTypography.bodySmall.copyWith(
-                                        color: AppColors.statusDanger,
-                                      ),
-                                    ),
-                                  ],
                                   const SizedBox(height: 14),
                                   Text(
-                                    'Minh chứng ghi âm hoặc video (không bắt buộc)',
+                                    'Minh chứng chung cho các kỹ năng đã chọn (không bắt buộc)',
                                     style: AppTypography.labelLarge,
                                   ),
                                   const SizedBox(height: 6),
@@ -961,10 +966,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           if (errorMessage != null)
                             Padding(
                               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                              child: Text(
-                                errorMessage!,
-                                style: AppTypography.bodySmall.copyWith(
-                                  color: AppColors.statusDanger,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxHeight: 120,
+                                ),
+                                child: SingleChildScrollView(
+                                  child: Text(
+                                    errorMessage!,
+                                    style: AppTypography.bodySmall.copyWith(
+                                      color: AppColors.statusDanger,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -987,8 +999,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                         ),
                                       )
                                     : const Icon(Icons.send_outlined, size: 18),
-                                label: const Text(
-                                  'Gửi bản khai kỹ năng',
+                                label: Text(
+                                  'Gửi bản khai kỹ năng (${selectedSkills.length})',
                                   textAlign: TextAlign.center,
                                 ),
                               ),
