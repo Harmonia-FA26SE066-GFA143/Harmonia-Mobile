@@ -36,12 +36,7 @@ abstract class ProfileRepository {
     int pageSize = 50,
   });
   Future<MemberSkill?> getSkillById(String id);
-  Future<MemberSkill> declareNewSkill({
-    required String skillId,
-    String? name,
-    String? categoryName,
-    String? note,
-  });
+  Future<SkillDeclaration<MemberSkill>> declareSkills(List<String> skillIds);
   Future<MemberSkill> uploadSkillEvidence({
     required String id,
     required String filePath,
@@ -155,12 +150,15 @@ class ProfileRepositoryImpl implements ProfileRepository {
   }
 
   @override
-  Future<MemberSkill> declareNewSkill({
-    required String skillId,
-    String? name,
-    String? categoryName,
-    String? note,
-  }) async => _mapSkillDto(await apiService.declareSkill(skillId: skillId));
+  Future<SkillDeclaration<MemberSkill>> declareSkills(
+    List<String> skillIds,
+  ) async {
+    final result = await apiService.declareSkills(skillIds);
+    return (
+      declared: result.declared.map(_mapSkillDto).toList(),
+      failed: result.failed,
+    );
+  }
 
   @override
   Future<MemberSkill> uploadSkillEvidence({

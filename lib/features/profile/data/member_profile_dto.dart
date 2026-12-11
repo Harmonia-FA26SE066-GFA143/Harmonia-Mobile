@@ -121,6 +121,8 @@ class UpdateMyMemberProfileRequest {
   }
 }
 
+typedef SkillDeclaration<T> = ({List<T> declared, Map<String, String> failed});
+
 class MemberSkillDto {
   final String id;
   final String skillId;

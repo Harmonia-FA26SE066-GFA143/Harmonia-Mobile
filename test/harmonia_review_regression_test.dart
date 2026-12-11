@@ -181,12 +181,8 @@ class FakeProfileRepository implements ProfileRepository {
   @override
   Future<MemberSkill?> getSkillById(String id) => throw UnimplementedError();
   @override
-  Future<MemberSkill> declareNewSkill({
-    required String skillId,
-    String? name,
-    String? categoryName,
-    String? note,
-  }) => throw UnimplementedError();
+  Future<SkillDeclaration<MemberSkill>> declareSkills(List<String> skillIds) =>
+      throw UnimplementedError();
   @override
   Future<MemberSkill> uploadSkillEvidence({
     required String id,

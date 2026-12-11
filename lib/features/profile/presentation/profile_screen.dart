@@ -572,7 +572,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     MemberGender? memberGender,
   ) {
     final selectedSkills = <String, SkillDto>{};
-    final submittedSkillIds = <String>{};
+    final lockedSkillIds = <String>{};
     String? evidencePath;
     String? evidenceFileName;
     final session = ref.read(sessionManagerProvider);
@@ -580,7 +580,25 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
     bool isSubmitting = false;
     String? errorMessage;
-    final skillsRequest = ref.read(lookupsApiServiceProvider).getSkills();
+    final catalogRequest = ref.read(lookupsApiServiceProvider).getSkills();
+    Future<void> loadExistingDeclarations() async {
+      var pageNumber = 1;
+      while (session.sessionEpoch == epoch) {
+        final page = await repo.getSkillsPaged(pageNumber: pageNumber);
+        lockedSkillIds.addAll(
+          page.items
+              .where((skill) =>
+                  skill.status == SkillApprovalStatus.pending ||
+                  skill.status == SkillApprovalStatus.approved)
+              .map((skill) => skill.skillId.toLowerCase()),
+        );
+        if (!page.hasNextPage) return;
+        pageNumber++;
+      }
+    }
+
+    final skillsRequest = (catalogRequest, loadExistingDeclarations()).wait
+        .then((result) => result.$1);
 
     showModalBottomSheet<void>(
       context: context,
@@ -600,10 +618,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           builder: (context, snapshot) => StatefulBuilder(
             builder: (context, setModalState) {
               final loading = snapshot.connectionState != ConnectionState.done;
-              final availableSkills = (snapshot.data ?? const <SkillDto>[])
-                  .where((skill) => !submittedSkillIds.contains(skill.id))
-                  .toList();
-              String? genderErrorFor(SkillDto skill) => skill.gender == null
+              final availableSkills = snapshot.data ?? const <SkillDto>[];
+              String? blockedReasonFor(SkillDto skill) =>
+                  lockedSkillIds.contains(skill.id.toLowerCase())
+                  ? 'MEMBER_SKILL_ALREADY_DECLARED'
+                  : skill.gender == null
                   ? null
                   : memberGender == null
                   ? 'MEMBER_SKILL_GENDER_REQUIRED'
@@ -628,51 +647,61 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
                 final failures = <String>[];
                 final uploadFailures = <String>[];
+                final SkillDeclaration<MemberSkill> result;
+                try {
+                  result = await repo.declareSkills(
+                    choices.map((skill) => skill.id).toList(),
+                  );
+                } catch (error) {
+                  if (!context.mounted || session.sessionEpoch != epoch) return;
+                  setModalState(() {
+                    isSubmitting = false;
+                    errorMessage = ErrorMessages.forException(error);
+                  });
+                  return;
+                }
+                final declaredBySkillId = {
+                  for (final item in result.declared)
+                    item.skillId.toLowerCase(): item,
+                };
                 var submitted = 0;
+                var duplicates = 0;
                 for (final skill in choices) {
                   if (!mounted ||
                       !context.mounted ||
                       session.sessionEpoch != epoch) {
                     return;
                   }
-                  try {
-                    final declared = await repo.declareNewSkill(
-                      skillId: skill.id,
-                      name: skill.name,
-                    );
-                    if (!mounted ||
-                        !context.mounted ||
-                        session.sessionEpoch != epoch) {
-                      return;
-                    }
-                    final evidence = evidencePath;
-                    if (evidence != null) {
-                      try {
-                        await repo.uploadSkillEvidence(
-                          id: declared.id,
-                          filePath: evidence,
-                        );
-                      } catch (error) {
-                        uploadFailures.add(
-                          '${skill.name}: ${ErrorMessages.forException(error)}',
-                        );
-                      }
-                    }
-                    if (!mounted ||
-                        !context.mounted ||
-                        session.sessionEpoch != epoch) {
-                      return;
-                    }
-                    submitted++;
-                    submittedSkillIds.add(skill.id);
-                    selectedSkills.remove(skill.id);
-                  } catch (error) {
-                    if (!context.mounted || session.sessionEpoch != epoch) {
-                      return;
+                  final key = skill.id.toLowerCase();
+                  final declared = declaredBySkillId[key];
+                  if (declared == null) {
+                    final code = result.failed[key];
+                    if (code == 'MEMBER_SKILL_ALREADY_DECLARED') {
+                      duplicates++;
+                      lockedSkillIds.add(key);
+                      selectedSkills.remove(skill.id);
+                      continue;
                     }
                     failures.add(
-                      '${skill.name}: ${ErrorMessages.forException(error)}',
+                      '${skill.name}: ${code == null ? 'Chưa nhận được kết quả từ máy chủ.' : ErrorMessages.getMessage(code)}',
                     );
+                    continue;
+                  }
+                  submitted++;
+                  lockedSkillIds.add(key);
+                  selectedSkills.remove(skill.id);
+                  final evidence = evidencePath;
+                  if (evidence != null) {
+                    try {
+                      await repo.uploadSkillEvidence(
+                        id: declared.id,
+                        filePath: evidence,
+                      );
+                    } catch (error) {
+                      uploadFailures.add(
+                        '${skill.name}: ${ErrorMessages.forException(error)}',
+                      );
+                    }
                   }
                 }
                 if (!mounted ||
@@ -680,7 +709,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     session.sessionEpoch != epoch) {
                   return;
                 }
-                if (submitted > 0) {
+                if (submitted > 0 || duplicates > 0) {
                   ref.invalidate(currentMemberSkillsProvider);
                   unawaited(
                     ref.read(memberSkillsNotifierProvider.notifier).refresh(),
@@ -689,7 +718,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 final evidenceWarning = uploadFailures.isEmpty
                     ? ''
                     : '\nMinh chứng chưa tải lên: ${uploadFailures.join('; ')}. Mở kỹ năng vừa khai báo để thử gửi lại minh chứng.';
-                if (failures.isEmpty) {
+                if (failures.isEmpty && duplicates == 0) {
                   close();
                   messenger.showSnackBar(
                     SnackBar(
@@ -704,11 +733,188 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 } else {
                   setModalState(() {
                     isSubmitting = false;
-                    errorMessage =
-                        'Đã gửi $submitted bản khai. Chưa gửi được:\n${failures.join('\n')}$evidenceWarning';
+                    errorMessage = [
+                      if (submitted > 0) 'Đã gửi $submitted bản khai.',
+                      if (duplicates > 0)
+                        '$duplicates kỹ năng đã khai báo được khóa trong danh sách.',
+                      if (failures.isNotEmpty)
+                        'Chưa gửi được:\n${failures.join('\n')}',
+                      if (evidenceWarning.isNotEmpty) evidenceWarning.trim(),
+                    ].join('\n');
                   });
                 }
               }
+
+              final pinEvidence =
+                  MediaQuery.textScalerOf(context).scale(14) <= 16 &&
+                  MediaQuery.sizeOf(context).height >= 680;
+              final evidenceSection = Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          const TextSpan(
+                            text: 'Minh chứng cho các kỹ năng đã chọn ',
+                          ),
+                          TextSpan(
+                            text: '(không bắt buộc)',
+                            style: AppTypography.bodySmall.copyWith(
+                              fontSize: 11,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                      style: AppTypography.labelLarge.copyWith(fontSize: 13),
+                    ),
+                    const SizedBox(height: 6),
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: MemberChoirStyle.blush.withValues(
+                          alpha: .45,
+                        ),
+                        foregroundColor: MemberChoirStyle.ink,
+                        padding: const EdgeInsets.all(12),
+                        minimumSize: const Size.fromHeight(80),
+                        side: const BorderSide(color: MemberChoirStyle.blush),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: isSubmitting
+                          ? null
+                          : () async {
+                              try {
+                                final path = await MemberSkillEvidencePicker()
+                                    .pickFile();
+                                if (path == null || !context.mounted) {
+                                  return;
+                                }
+                                final previousPath = evidencePath;
+                                setModalState(() {
+                                  evidencePath = path;
+                                  evidenceFileName = File(path)
+                                      .uri
+                                      .pathSegments
+                                      .last;
+                                  errorMessage = null;
+                                });
+                                if (previousPath != null) {
+                                  unawaited(
+                                    _deleteTemporaryEvidence(previousPath),
+                                  );
+                                }
+                              } catch (error) {
+                                if (!context.mounted) return;
+                                setModalState(() {
+                                  errorMessage = ErrorMessages.forException(
+                                    error,
+                                    defaultMessage:
+                                        'Không thể mở thư viện tệp.',
+                                  );
+                                });
+                              }
+                            },
+                      child: Row(
+                        spacing: 10,
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: MemberChoirStyle.blush,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Icon(
+                              Icons.graphic_eq_rounded,
+                              color: MemberChoirStyle.wine,
+                            ),
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 3,
+                              children: [
+                                Text(
+                                  evidenceFileName == null
+                                      ? 'Chọn ghi âm hoặc video'
+                                      : 'Đổi tệp minh chứng',
+                                  style: AppTypography.bodySmall.copyWith(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  'Hỗ trợ MP3, M4A, WAV (tối đa 20 MB); MP4, MOV (tối đa 100 MB).',
+                                  style: AppTypography.bodySmall.copyWith(
+                                    fontSize: 11,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const CircleAvatar(
+                            radius: 15,
+                            backgroundColor: MemberChoirStyle.blush,
+                            child: Icon(
+                              Icons.file_upload_outlined,
+                              size: 18,
+                              color: MemberChoirStyle.wine,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (evidenceFileName != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.attach_file_rounded,
+                              size: 16,
+                              color: AppColors.muted,
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                evidenceFileName!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.bodySmall,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Bỏ tệp minh chứng',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: isSubmitting
+                                  ? null
+                                  : () {
+                                      final previousPath = evidencePath;
+                                      setModalState(() {
+                                        evidencePath = null;
+                                        evidenceFileName = null;
+                                      });
+                                      if (previousPath != null) {
+                                        unawaited(
+                                          _deleteTemporaryEvidence(
+                                            previousPath,
+                                          ),
+                                        );
+                                      }
+                                    },
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              );
 
               return PopScope(
                 canPop: !isSubmitting,
@@ -730,8 +936,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               spacing: 10,
                               children: [
                                 const CircleAvatar(
-                                  backgroundColor: MemberChoirStyle.blush,
-                                  foregroundColor: MemberChoirStyle.wine,
+                                  backgroundColor: MemberChoirStyle.wine,
+                                  foregroundColor: Colors.white,
                                   child: Icon(Icons.menu_book_outlined),
                                 ),
                                 Expanded(
@@ -744,9 +950,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                         'Khai báo kỹ năng mới',
                                         style: AppTypography.headlineSmall
                                             .copyWith(
+                                              fontSize: 20,
+                                              color: MemberChoirStyle.wine,
                                               fontFamily:
                                                   MemberChoirStyle.displayFont,
-                                              color: MemberChoirStyle.ink,
                                             ),
                                       ),
                                       Text(
@@ -805,163 +1012,144 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   else
                                     Column(
                                       children: [
-                                        for (final skill in availableSkills)
-                                          CheckboxListTile(
-                                            contentPadding: EdgeInsets.zero,
-                                            controlAffinity:
-                                                ListTileControlAffinity.leading,
-                                            title: Text(skill.name),
-                                            subtitle: Text(
-                                              [
-                                                if (skill.description
-                                                        ?.trim()
-                                                        .isNotEmpty ==
-                                                    true)
-                                                  skill.description!,
-                                                if (genderErrorFor(skill)
-                                                    case final code?)
-                                                  ErrorMessages.getMessage(
-                                                    code,
+                                        for (final skill in [
+                                          ...availableSkills.where(
+                                            (skill) =>
+                                                blockedReasonFor(skill) == null,
+                                          ),
+                                          ...availableSkills.where(
+                                            (skill) =>
+                                                blockedReasonFor(skill) != null,
+                                          ),
+                                        ])
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              bottom: 4,
+                                            ),
+                                            child: Material(
+                                              color:
+                                                  blockedReasonFor(skill) == null
+                                                  ? Colors.white
+                                                  : AppColors
+                                                        .surfaceContainerLow,
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              child: CheckboxListTile(
+                                                dense: true,
+                                                minTileHeight: 36,
+                                                visualDensity:
+                                                    const VisualDensity(
+                                                      horizontal: -3,
+                                                      vertical: -3,
+                                                    ),
+                                                checkboxScaleFactor: .85,
+                                                activeColor:
+                                                    MemberChoirStyle.ink,
+                                                contentPadding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 2,
+                                                    ),
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                  side: BorderSide(
+                                                    color:
+                                                        blockedReasonFor(skill) ==
+                                                            null
+                                                        ? AppColors
+                                                              .outlineVariant
+                                                        : Colors.transparent,
                                                   ),
-                                              ].join('\n'),
-                                            ),
-                                            value: selectedSkills.containsKey(
-                                              skill.id,
-                                            ),
-                                            onChanged:
-                                                isSubmitting ||
-                                                    genderErrorFor(skill) !=
+                                                ),
+                                                controlAffinity:
+                                                    ListTileControlAffinity
+                                                        .leading,
+                                                title: Text(
+                                                  skill.name,
+                                                  style: AppTypography.bodySmall
+                                                      .copyWith(
+                                                        fontSize: 13,
+                                                        fontWeight:
+                                                            selectedSkills
+                                                                .containsKey(
+                                                                  skill.id,
+                                                                )
+                                                            ? FontWeight.w600
+                                                            : FontWeight.w500,
+                                                        color:
+                                                            blockedReasonFor(
+                                                                  skill,
+                                                                ) ==
+                                                                null
+                                                            ? MemberChoirStyle
+                                                                  .ink
+                                                            : AppColors.muted,
+                                                      ),
+                                                ),
+                                                subtitle: switch (blockedReasonFor(
+                                                  skill,
+                                                )) {
+                                                  final code? => Text(
+                                                    ErrorMessages.getMessage(
+                                                      code,
+                                                    ),
+                                                    style: AppTypography
+                                                        .bodySmall
+                                                        .copyWith(
+                                                          fontSize: 11,
+                                                          color:
+                                                              AppColors.muted,
+                                                        ),
+                                                  ),
+                                                  null => null,
+                                                },
+                                                secondary:
+                                                    blockedReasonFor(skill) ==
                                                         null
-                                                ? null
-                                                : (
-                                                    selected,
-                                                  ) => setModalState(() {
-                                                    if (selected == true) {
-                                                      selectedSkills[skill.id] =
-                                                          skill;
-                                                    } else {
-                                                      selectedSkills.remove(
-                                                        skill.id,
-                                                      );
-                                                    }
-                                                    errorMessage = null;
-                                                  }),
+                                                    ? null
+                                                    : const Icon(
+                                                        Icons
+                                                            .info_outline_rounded,
+                                                        size: 16,
+                                                        color: AppColors.muted,
+                                                      ),
+                                                value: selectedSkills
+                                                    .containsKey(skill.id),
+                                                onChanged:
+                                                    isSubmitting ||
+                                                        blockedReasonFor(skill) !=
+                                                            null
+                                                    ? null
+                                                    : (
+                                                        selected,
+                                                      ) => setModalState(() {
+                                                        if (selected == true) {
+                                                          if (selectedSkills.length >= 10) {
+                                                            errorMessage = 'Chọn tối đa 10 kỹ năng mỗi lần.';
+                                                            return;
+                                                          }
+                                                          selectedSkills[skill
+                                                                  .id] =
+                                                              skill;
+                                                        } else {
+                                                          selectedSkills.remove(
+                                                            skill.id,
+                                                          );
+                                                        }
+                                                        errorMessage = null;
+                                                      }),
+                                              ),
+                                            ),
                                           ),
                                       ],
                                     ),
-                                  const SizedBox(height: 14),
-                                  Text(
-                                    'Minh chứng chung cho các kỹ năng đã chọn (không bắt buộc)',
-                                    style: AppTypography.labelLarge,
-                                  ),
-                                  const SizedBox(height: 6),
-                                  OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      backgroundColor: MemberChoirStyle.paper,
-                                    ),
-                                    onPressed: isSubmitting
-                                        ? null
-                                        : () async {
-                                            try {
-                                              final path =
-                                                  await MemberSkillEvidencePicker()
-                                                      .pickFile();
-                                              if (path == null ||
-                                                  !context.mounted) {
-                                                return;
-                                              }
-                                              final previousPath = evidencePath;
-                                              setModalState(() {
-                                                evidencePath = path;
-                                                evidenceFileName = File(path)
-                                                    .uri
-                                                    .pathSegments
-                                                    .last;
-                                                errorMessage = null;
-                                              });
-                                              if (previousPath != null) {
-                                                unawaited(
-                                                  _deleteTemporaryEvidence(
-                                                    previousPath,
-                                                  ),
-                                                );
-                                              }
-                                            } catch (error) {
-                                              if (!context.mounted) return;
-                                              setModalState(() {
-                                                errorMessage =
-                                                    ErrorMessages.forException(
-                                                      error,
-                                                      defaultMessage: 'Không thể mở thư viện tệp.',
-                                                    );
-                                              });
-                                            }
-                                          },
-                                    icon: const Icon(Icons.upload_file_rounded),
-                                    label: Text(
-                                      evidenceFileName == null
-                                          ? 'Chọn ghi âm hoặc video'
-                                          : 'Đổi tệp minh chứng',
-                                    ),
-                                  ),
-                                  if (evidenceFileName != null)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 4),
-                                      child: Row(
-                                        children: [
-                                          const Icon(
-                                            Icons.attach_file_rounded,
-                                            size: 16,
-                                            color: AppColors.muted,
-                                          ),
-                                          const SizedBox(width: 4),
-                                          Expanded(
-                                            child: Text(
-                                              evidenceFileName!,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: AppTypography.bodySmall,
-                                            ),
-                                          ),
-                                          IconButton(
-                                            tooltip: 'Bỏ tệp minh chứng',
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            onPressed: isSubmitting
-                                                ? null
-                                                : () {
-                                                    final previousPath =
-                                                        evidencePath;
-                                                    setModalState(() {
-                                                      evidencePath = null;
-                                                      evidenceFileName = null;
-                                                    });
-                                                    if (previousPath != null) {
-                                                      unawaited(
-                                                        _deleteTemporaryEvidence(
-                                                          previousPath,
-                                                        ),
-                                                      );
-                                                    }
-                                                  },
-                                            icon: const Icon(
-                                              Icons.close_rounded,
-                                              size: 18,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  Text(
-                                    'Ghi âm MP3, M4A, WAV tối đa 20 MB; video MP4, MOV tối đa 100 MB.',
-                                    style: AppTypography.bodySmall.copyWith(
-                                      color: AppColors.muted,
-                                    ),
-                                  ),
+                                  if (!pinEvidence) evidenceSection,
                                 ],
                               ),
                             ),
                           ),
+                          if (pinEvidence) evidenceSection,
                           const Divider(height: 1),
                           if (errorMessage != null)
                             Padding(
@@ -984,7 +1172,30 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
                             child: MemberChoirStyle.pairedActions(
                               cancel: OutlinedButton(
-                                style: MemberChoirStyle.cancelButtonStyle,
+                                style: MemberChoirStyle.cancelButtonStyle
+                                    .copyWith(
+                                      foregroundColor:
+                                          const WidgetStatePropertyAll(
+                                            MemberChoirStyle.wine,
+                                          ),
+                                      backgroundColor:
+                                          const WidgetStatePropertyAll(
+                                            MemberChoirStyle.paper,
+                                          ),
+                                      side: WidgetStatePropertyAll(
+                                        BorderSide(
+                                          color: MemberChoirStyle.wine
+                                              .withValues(alpha: .35),
+                                        ),
+                                      ),
+                                      shape: WidgetStatePropertyAll(
+                                        RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            16,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                 onPressed: isSubmitting ? null : close,
                                 child: const Text('Hủy'),
                               ),

@@ -135,20 +135,40 @@ class MemberProfileApiService {
     }
   }
 
-  Future<MemberSkillDto> declareSkill({required String skillId}) async {
-    if (skillId.length != 36 ||
-        skillId == '00000000-0000-0000-0000-000000000000' ||
-        !_guidPattern.hasMatch(skillId)) {
+  Future<SkillDeclaration<MemberSkillDto>> declareSkills(
+    List<String> skillIds,
+  ) async {
+    if (skillIds.isEmpty ||
+        skillIds.length > 10 ||
+        skillIds.map((id) => id.toLowerCase()).toSet().length !=
+            skillIds.length ||
+        skillIds.any(
+          (id) =>
+              id.length != 36 ||
+              id == '00000000-0000-0000-0000-000000000000' ||
+              !_guidPattern.hasMatch(id),
+        )) {
       throw const ValidationException(code: 'MEMBER_SKILL_ID_INVALID');
     }
     final epoch = _client.sessionManager.sessionEpoch;
     try {
       final response = await _client.dio.post(
         ApiEndpoints.memberSkills,
-        data: {'skillId': skillId},
+        data: {'skillIds': skillIds},
         options: Options(extra: {'expectedSessionEpoch': epoch}),
       );
-      return MemberSkillDto.fromJson(response.data as Map<String, dynamic>);
+      final json = response.data as Map<String, dynamic>;
+      return (
+        declared: (json['declared'] as List)
+            .cast<Map<String, dynamic>>()
+            .map(MemberSkillDto.fromJson)
+            .toList(),
+        failed: {
+          for (final item
+              in (json['failed'] as List).cast<Map<String, dynamic>>())
+            (item['id'] as String).toLowerCase(): item['code'] as String,
+        },
+      );
     } on DioException catch (e) {
       throw ApiClient.parseDioException(e);
     }
@@ -159,6 +179,7 @@ class MemberProfileApiService {
     String filePath, {
     void Function(int sent, int total)? onSendProgress,
   }) async {
+    final epoch = _client.sessionManager.sessionEpoch;
     final file = File(filePath);
     if (!await file.exists() || await file.length() == 0) {
       throw const AppException(
@@ -190,7 +211,6 @@ class MemberProfileApiService {
       );
     }
 
-    final epoch = _client.sessionManager.sessionEpoch;
     try {
       final response = await _client.dio.put(
         ApiEndpoints.memberSkillEvidence(id),

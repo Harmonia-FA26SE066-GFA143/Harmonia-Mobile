@@ -159,15 +159,23 @@ class FakeMemberProfileApiService extends MemberProfileApiService {
   );
 
   @override
-  Future<MemberSkillDto> declareSkill({required String skillId}) async {
+  Future<SkillDeclaration<MemberSkillDto>> declareSkills(
+    List<String> skillIds,
+  ) async {
+    final skillId = skillIds.single;
     lastDeclaredSkillId = skillId;
-    return MemberSkillDto(
-      id: 'ms-02',
-      skillId: skillId,
-      skillName: 'Alto',
-      categoryId: 'cat-vocal',
-      categoryName: 'Vocal',
-      status: 'Pending',
+    return (
+      declared: [
+        MemberSkillDto(
+          id: 'ms-02',
+          skillId: skillId,
+          skillName: 'Alto',
+          categoryId: 'cat-vocal',
+          categoryName: 'Vocal',
+          status: 'Pending',
+        ),
+      ],
+      failed: <String, String>{},
     );
   }
 }
@@ -465,19 +473,17 @@ void main() {
         expect(skills.last.revokedAt?.toUtc(), DateTime.utc(2026, 11, 18, 7));
         expect(skills.last.revokeReason, 'Test reason');
 
-        await repo.declareNewSkill(
-          skillId: 'skill-alto',
-          name: 'skill-alto',
-          categoryName: 'Vocal',
-        );
+        final result = await repo.declareSkills(['skill-alto']);
+        expect(result.declared.single.skillId, 'skill-alto');
         expect(fakeApi.lastDeclaredSkillId, 'skill-alto');
       },
     );
 
     test(
-      'declaring a skill validates its GUID and sends only skillId',
+      'batch declaration validates IDs and decodes per-skill outcomes',
       () async {
         const skillId = 'B063B240-28CB-4F0F-B5DA-E26E7067C5CF';
+        const otherId = '44444444-4444-4444-8444-444444444444';
         final requests = <RequestOptions>[];
         final storage = SecureStorageService();
         final session = SessionManager(storage);
@@ -491,7 +497,18 @@ void main() {
               handler.resolve(
                 Response(
                   requestOptions: options,
-                  data: {'skillId': skillId, 'status': 'Pending'},
+                  data: {
+                    'declared': [
+                      {
+                        'id': 'declaration-id',
+                        'skillId': skillId,
+                        'status': 'Pending',
+                      },
+                    ],
+                    'failed': [
+                      {'id': otherId, 'code': 'MEMBER_SKILL_ALREADY_DECLARED'},
+                    ],
+                  },
                 ),
               );
             },
@@ -500,14 +517,19 @@ void main() {
         final api = MemberProfileApiService(
           ApiClient(storage: storage, sessionManager: session, customDio: dio),
         );
-        for (final invalidId in [
-          '',
-          'not-a-guid',
-          '$skillId\n',
-          '00000000-0000-0000-0000-000000000000',
+        for (final invalid in <List<String>>[
+          [],
+          ['not-a-guid'],
+          ['$skillId\n'],
+          ['00000000-0000-0000-0000-000000000000'],
+          [skillId, skillId.toLowerCase()],
+          List.generate(
+            11,
+            (i) => '10000000-0000-4000-8000-00000000000${i.toRadixString(16)}',
+          ),
         ]) {
           await expectLater(
-            api.declareSkill(skillId: invalidId),
+            api.declareSkills(invalid),
             throwsA(
               isA<ValidationException>().having(
                 (error) => error.code,
@@ -519,11 +541,16 @@ void main() {
         }
         expect(requests, isEmpty);
 
-        expect((await api.declareSkill(skillId: skillId)).status, 'Pending');
+        final result = await api.declareSkills([skillId, otherId]);
+        expect(result.declared.single.id, 'declaration-id');
+        expect(result.declared.single.status, 'Pending');
+        expect(result.failed, {otherId: 'MEMBER_SKILL_ALREADY_DECLARED'});
         final request = requests.single;
         expect(request.method, 'POST');
         expect(request.path, '/api/member-skills');
-        expect(request.data, {'skillId': skillId});
+        expect(request.data, {
+          'skillIds': [skillId, otherId],
+        });
       },
     );
 

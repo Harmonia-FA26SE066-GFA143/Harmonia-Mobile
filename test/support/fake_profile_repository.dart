@@ -141,24 +141,23 @@ class MockProfileRepositoryImpl implements ProfileRepository {
   }
 
   @override
-  Future<MemberSkill> declareNewSkill({
-    required String skillId,
-    String? name,
-    String? categoryName,
-    String? note,
-  }) async {
+  Future<SkillDeclaration<MemberSkill>> declareSkills(
+    List<String> skillIds,
+  ) async {
     await Future.delayed(const Duration(milliseconds: 300));
-    final newSkill = MemberSkill(
-      id: 'skill-${DateTime.now().millisecondsSinceEpoch}',
-      skillId: skillId,
-      name: name ?? 'Kỹ năng mới',
-      categoryName: categoryName ?? 'Kỹ năng thanh nhạc',
-      status: SkillApprovalStatus.pending,
-      note: note,
-      declaredAt: DateTime.now(),
-    );
-    _skills = [..._skills, newSkill];
-    return newSkill;
+    final declared = [
+      for (final skillId in skillIds)
+        MemberSkill(
+          id: 'declaration-$skillId',
+          skillId: skillId,
+          name: skillId,
+          categoryName: 'Kỹ năng thanh nhạc',
+          status: SkillApprovalStatus.pending,
+          declaredAt: DateTime.now(),
+        ),
+    ];
+    _skills = [..._skills, ...declared];
+    return (declared: declared, failed: <String, String>{});
   }
 
   @override

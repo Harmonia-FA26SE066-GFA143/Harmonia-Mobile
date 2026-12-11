@@ -61,22 +61,22 @@ class _SkillLookups extends LookupsApiService {
 }
 
 class _Profiles extends MockProfileRepositoryImpl {
-  final declarationRequests = <String>[];
-  final failDeclarationsOnce = <String>{};
+  final declarationRequests = <List<String>>[];
+  final failDeclarationsOnce = <String, String>{};
   @override
-  Future<MemberSkill> declareNewSkill({
-    required String skillId,
-    String? name,
-    String? categoryName,
-    String? note,
-  }) async {
-    declarationRequests.add(skillId);
-    if (failDeclarationsOnce.remove(skillId)) {
-      throw StateError('Declaration unavailable');
-    }
-    final result = await super.declareNewSkill(skillId: skillId, name: name);
-    skills = [...skills, result];
-    return result;
+  Future<SkillDeclaration<MemberSkill>> declareSkills(
+    List<String> skillIds,
+  ) async {
+    declarationRequests.add(skillIds);
+    final failed = {
+      for (final id in skillIds)
+        id: ?failDeclarationsOnce.remove(id),
+    };
+    final result = await super.declareSkills(
+      skillIds.where((id) => !failed.containsKey(id)).toList(),
+    );
+    skills = [...skills, ...result.declared];
+    return (declared: result.declared, failed: failed);
   }
 
   @override
@@ -356,14 +356,41 @@ void main() {
     },
   );
 
-  for (final partialFailure in [false, true]) {
+  for (final failureCode in [
+    null,
+    'SERVER_ERROR',
+    'MEMBER_SKILL_ALREADY_DECLARED',
+  ]) {
     testWidgets(
-      'multiple skills can be submitted on a narrow phone; partial failure=$partialFailure',
+      'active skills are locked during declaration; failure=$failureCode',
       (tester) async {
         tester.view.physicalSize = const Size(360, 720);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
+        profiles.skills = [
+          for (var i = 0; i < 50; i++)
+            MemberSkill(
+              id: 'existing-$i',
+              skillId: 'hidden-$i',
+              name: 'Kỹ năng cũ $i',
+              categoryName: 'Giọng hát',
+              status: SkillApprovalStatus.pending,
+            ),
+          for (final (id, status) in [
+            ('VOICE-13', SkillApprovalStatus.pending),
+            ('voice-14', SkillApprovalStatus.approved),
+            ('voice-15', SkillApprovalStatus.rejected),
+            ('voice-16', SkillApprovalStatus.revoked),
+          ])
+            MemberSkill(
+              id: 'existing-$id',
+              skillId: id,
+              name: id,
+              categoryName: 'Giọng hát',
+              status: status,
+            ),
+        ];
 
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -404,6 +431,23 @@ void main() {
           'Xướng đáp ca',
         );
         expect(tester.widget<CheckboxListTile>(restricted).onChanged, isNull);
+        for (final name in ['Giọng 13', 'Giọng 14']) {
+          final tile = find.widgetWithText(CheckboxListTile, name);
+          final widget = tester.widget<CheckboxListTile>(tile);
+          expect(widget.onChanged, isNull);
+          expect(widget.value, isFalse);
+          expect(
+            find.descendant(
+              of: tile,
+              matching: find.text('Bạn đã khai báo kỹ năng này trước đó.'),
+            ),
+            findsOneWidget,
+          );
+        }
+        for (final name in ['Giọng 15', 'Giọng 16']) {
+          final tile = find.widgetWithText(CheckboxListTile, name);
+          expect(tester.widget<CheckboxListTile>(tile).onChanged, isNotNull);
+        }
         final firstSkill = find.widgetWithText(CheckboxListTile, 'Giọng 1');
         await tester.ensureVisible(firstSkill);
         await tester.tap(firstSkill);
@@ -413,27 +457,36 @@ void main() {
         await tester.ensureVisible(organ);
         await tester.tap(organ);
         await tester.pumpAndSettle();
-        if (partialFailure) profiles.failDeclarationsOnce.add('organ');
+        if (failureCode != null) {
+          profiles.failDeclarationsOnce['organ'] = failureCode;
+        }
         await tester.tap(find.text('Gửi bản khai kỹ năng (2)'));
         await tester.pumpAndSettle();
 
-        if (partialFailure) {
+        if (failureCode != null) {
           expect(find.text('Khai báo kỹ năng mới'), findsOneWidget);
-          expect(find.textContaining('Chưa gửi được:'), findsOneWidget);
-          expect(
-            find.widgetWithText(CheckboxListTile, 'Giọng 1'),
-            findsNothing,
-          );
-          await tester.tap(find.text('Gửi bản khai kỹ năng (1)'));
+          expect(tester.widget<CheckboxListTile>(firstSkill).onChanged, isNull);
+          if (failureCode == 'MEMBER_SKILL_ALREADY_DECLARED') {
+            expect(tester.widget<CheckboxListTile>(organ).onChanged, isNull);
+            expect(tester.widget<CheckboxListTile>(organ).value, isFalse);
+            expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+            await tester.tap(find.text('Hủy'));
+          } else {
+            expect(find.textContaining('Chưa gửi được:'), findsOneWidget);
+            await tester.tap(find.text('Gửi bản khai kỹ năng (1)'));
+          }
           await tester.pumpAndSettle();
         }
 
         expect(find.text('Khai báo kỹ năng mới'), findsNothing);
-        expect(profiles.skills.last.skillId, 'organ');
         expect(
-          profiles.declarationRequests,
-          partialFailure ? ['voice-1', 'organ', 'organ'] : ['voice-1', 'organ'],
+          profiles.skills.any((skill) => skill.skillId == 'organ'),
+          failureCode != 'MEMBER_SKILL_ALREADY_DECLARED',
         );
+        expect(profiles.declarationRequests, [
+          ['voice-1', 'organ'],
+          if (failureCode == 'SERVER_ERROR') ['organ'],
+        ]);
         expect(
           profiles.skills.where((skill) => skill.skillId == 'voice-1'),
           hasLength(1),
