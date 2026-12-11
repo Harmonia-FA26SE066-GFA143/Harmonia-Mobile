@@ -406,8 +406,11 @@ Future<TrainingForm?> showDirectorTrainingForm(BuildContext context) {
 
 typedef TrainingResultForm = ({bool passed, String? note});
 
-Future<TrainingResultForm?> showDirectorTrainingResult(BuildContext context) {
-  var result = 'Passed';
+Future<TrainingResultForm?> showDirectorTrainingResult(
+  BuildContext context, {
+  required bool hasCertificate,
+}) {
+  var result = hasCertificate ? 'Passed' : 'Failed';
   var note = '';
   return showDialog<TrainingResultForm>(
     context: context,
@@ -420,8 +423,8 @@ Future<TrainingResultForm?> showDirectorTrainingResult(BuildContext context) {
           children: [
             OpsChoiceField(
               label: 'Kết quả',
-              options: const [
-                (id: 'Passed', name: 'Đạt'),
+              options: [
+                if (hasCertificate) (id: 'Passed', name: 'Đạt'),
                 (id: 'Failed', name: 'Chưa đạt'),
               ],
               value: result,
@@ -429,6 +432,8 @@ Future<TrainingResultForm?> showDirectorTrainingResult(BuildContext context) {
                 if (value != null) update(() => result = value);
               },
             ),
+            if (!hasCertificate)
+              const Text('Cần có chứng chỉ trước khi ghi kết quả Đạt.'),
             TextFormField(
               onChanged: (value) => note = value.trim(),
               maxLength: 500,

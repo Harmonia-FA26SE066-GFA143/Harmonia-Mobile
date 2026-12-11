@@ -209,6 +209,7 @@ class StaffOperationsApi {
     Map<String, dynamic>? query,
     ResponseType? responseType,
     Duration? timeout,
+    bool skipAuthRetry = false,
   }) async {
     try {
       return (await _client.dio.request<T>(
@@ -219,7 +220,10 @@ class StaffOperationsApi {
           method: method,
           responseType: responseType,
           receiveTimeout: timeout,
-          extra: {'expectedSessionEpoch': _epoch},
+          extra: {
+            'expectedSessionEpoch': _epoch,
+            if (skipAuthRetry) 'skipAuthRetry': true,
+          },
         ),
       )).data;
     } on DioException catch (error) {
@@ -316,6 +320,38 @@ class StaffOperationsApi {
 
   Future<List<DirectorTraining>> directorTrainings(String id) =>
       _list('${_nominationPath(id)}/trainings', DirectorTraining.fromJson);
+
+  Future<void> uploadTrainingCertificate(
+    String id,
+    String trainingId,
+    StaffDocument document,
+  ) async {
+    final file = await _uploadFile(document);
+    if (file.length == 0) {
+      throw const ValidationException(
+        code: 'DIRECTOR_TRAINING_CERTIFICATE_REQUIRED',
+      );
+    }
+    if (file.length > 20 * 1024 * 1024) {
+      throw const ValidationException(
+        code: 'DIRECTOR_TRAINING_CERTIFICATE_TOO_LARGE',
+      );
+    }
+    if (!RegExp(
+      r'\.(pdf|jpg|png)$',
+      caseSensitive: false,
+    ).hasMatch(document.name)) {
+      throw const ValidationException(
+        code: 'DIRECTOR_TRAINING_CERTIFICATE_TYPE_NOT_ALLOWED',
+      );
+    }
+    await _request<Object?>(
+      'PUT',
+      '${_nominationPath(id)}/trainings/${_id(trainingId)}/certificate',
+      body: FormData.fromMap({'file': file}),
+      skipAuthRetry: true,
+    );
+  }
 
   Future<void> createDirectorTraining(
     String id, {

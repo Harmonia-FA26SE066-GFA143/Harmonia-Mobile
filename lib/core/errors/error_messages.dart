@@ -321,6 +321,8 @@ class ErrorMessages {
     'MASS_SCHEDULE_SLOT_TAKEN':
         'Đã có giờ lễ cố định khác vào thứ, giờ và nơi cử hành này.',
     'DIRECTOR_TRAINING_CERTIFICATE_REQUIRED': 'Vui lòng chọn file chứng chỉ.',
+    'DIRECTOR_TRAINING_CERTIFICATE_MISSING':
+        'Cần có chứng chỉ trước khi ghi kết quả Đạt.',
     'DIRECTOR_TRAINING_CERTIFICATE_TYPE_NOT_ALLOWED':
         'Chứng chỉ chỉ nhận PDF, JPG hoặc PNG.',
     'DIRECTOR_TRAINING_CERTIFICATE_TOO_LARGE': 'Chứng chỉ tối đa 20 MB.',

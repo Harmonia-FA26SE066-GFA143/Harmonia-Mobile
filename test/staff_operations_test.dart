@@ -1,24 +1,32 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:harmonia_mobile/app/router/role_routes.dart';
+import 'package:harmonia_mobile/core/errors/app_exceptions.dart';
 import 'package:harmonia_mobile/core/network/api_client.dart';
 import 'package:harmonia_mobile/core/session/session_manager.dart';
 import 'package:harmonia_mobile/features/music/data/score_timeline.dart';
 import 'package:harmonia_mobile/features/staff_workspace/data/staff_operations_api.dart';
+import 'package:harmonia_mobile/features/staff_workspace/data/staff_documents.dart';
 import 'package:harmonia_mobile/features/staff_workspace/presentation/staff_rehearsals.dart';
+import 'package:harmonia_mobile/features/staff_workspace/presentation/nomination_forms.dart';
 
 import 'auth_account_session_test.dart'
     show AccountAdapter, AccountMemoryStorage, jsonResponse;
+import 'practice_submission_permission_test.dart' show UploadAdapter;
 
-StaffOperationsApi makeApi(ResponseBody Function(RequestOptions) respond) {
+StaffOperationsApi makeApi(ResponseBody Function(RequestOptions) respond) =>
+    makeApiWithAdapter(AccountAdapter(respond));
+
+StaffOperationsApi makeApiWithAdapter(HttpClientAdapter adapter) {
   final storage = AccountMemoryStorage();
   final session = SessionManager(storage);
   final dio = Dio(BaseOptions(baseUrl: 'https://harmonia.example.test'))
-    ..httpClientAdapter = AccountAdapter(respond);
+    ..httpClientAdapter = adapter;
   final client = ApiClient(
     storage: storage,
     sessionManager: session,
@@ -124,6 +132,56 @@ void main() {
     );
   });
 
+  test('training certificate validates and sends one multipart file', () async {
+    final directory = await Directory.systemTemp.createTemp('certificate-test');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = await File('${directory.path}/certificate.pdf')
+        .writeAsBytes([1]);
+    final adapter = UploadAdapter();
+    final api = makeApiWithAdapter(adapter);
+    await expectLater(
+      api.uploadTrainingCertificate(
+        eventId,
+        rehearsalId,
+        StaffDocument(file.path, 'test.exe'),
+      ),
+      throwsA(anything),
+    );
+    final oversized = File('${directory.path}/oversized.pdf');
+    final handle = await oversized.open(mode: FileMode.write);
+    await handle.truncate(20 * 1024 * 1024 + 1);
+    await handle.close();
+    await expectLater(
+      api.uploadTrainingCertificate(
+        eventId,
+        rehearsalId,
+        StaffDocument(oversized.path, 'oversized.pdf'),
+      ),
+      throwsA(
+        isA<ValidationException>().having(
+          (e) => e.code,
+          'code',
+          'DIRECTOR_TRAINING_CERTIFICATE_TOO_LARGE',
+        ),
+      ),
+    );
+    expect(adapter.requests, isEmpty);
+    await api.uploadTrainingCertificate(
+      eventId,
+      rehearsalId,
+      StaffDocument(file.path, 'certificate.pdf'),
+    );
+    final request = adapter.requests.single;
+    expect(request.method, 'PUT');
+    expect(
+      request.path,
+      '/api/director-nominations/$eventId/trainings/$rehearsalId/certificate',
+    );
+    final form = request.data as FormData;
+    expect(form.files.single.key, 'file');
+    expect(form.files.single.value.filename, 'certificate.pdf');
+  });
+
   test(
     'eligibility reads null attendance and keeps unmet thresholds advisory',
     () async {
@@ -154,6 +212,38 @@ void main() {
       expect(stats.criteria.last.met, isTrue);
     },
   );
+
+  testWidgets('training result requires a certificate for Passed', (
+    tester,
+  ) async {
+    TrainingResultForm? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                result = await showDirectorTrainingResult(
+                  context,
+                  hasCertificate: false,
+                );
+              },
+              child: const Text('Ghi kết quả'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Ghi kết quả'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Cần có chứng chỉ trước khi ghi kết quả Đạt.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Lưu kết quả'));
+    await tester.pumpAndSettle();
+    expect(result?.passed, isFalse);
+  });
 
   test(
     'joint rehearsal creation uses UTC and reads the saved conflicts',

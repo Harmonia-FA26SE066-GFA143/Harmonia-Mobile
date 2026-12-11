@@ -10,6 +10,7 @@ import '../../../core/di/core_providers.dart';
 import '../../../core/session/session_manager.dart';
 import '../../auth/presentation/auth_notifier.dart';
 import '../data/director_nomination.dart';
+import '../data/staff_documents.dart';
 import '../data/staff_operations_api.dart';
 import 'nomination_forms.dart';
 import 'staff_ops_widgets.dart';
@@ -232,6 +233,29 @@ class _DirectorNominationDetailState
     );
   }
 
+  Future<void> _uploadCertificate(DirectorTraining course) async {
+    final session = ref.read(sessionManagerProvider);
+    final epoch = session.sessionEpoch;
+    final api = ref.read(staffOperationsApiProvider);
+    var uploaded = false;
+    final ok = await runAction(() async {
+      final file = await StaffDocuments.pick(['pdf', 'jpg', 'png']);
+      if (file == null) return;
+      try {
+        if (!mounted || session.sessionEpoch != epoch) return;
+        await api.uploadTrainingCertificate(widget.id, course.id, file);
+        uploaded = true;
+      } finally {
+        await file.dispose();
+      }
+    });
+    if (!ok || !uploaded || !mounted || session.sessionEpoch != epoch) return;
+    _refresh();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Đã nộp chứng chỉ. Đang chờ ghi kết quả.')),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final role = ref.watch(sessionManagerProvider.select((s) => s.role));
@@ -318,7 +342,15 @@ class _DirectorNominationDetailState
                         child: Text('Chưa có khóa đào tạo.'),
                       ),
                     for (final course in courses)
-                      _training(course, editable: priest && course.inProgress),
+                      _training(
+                        course,
+                        editable: priest && course.inProgress,
+                        canUpload:
+                            role == MobileRole.choirMember &&
+                            currentId != null &&
+                            currentId == nomination.memberUserId &&
+                            course.inProgress,
+                      ),
                     if (canTrain &&
                         courses.every((course) => !course.inProgress))
                       OutlinedButton.icon(
@@ -364,7 +396,11 @@ class _DirectorNominationDetailState
     );
   }
 
-  Widget _training(DirectorTraining course, {required bool editable}) => Card(
+  Widget _training(
+    DirectorTraining course, {
+    required bool editable,
+    required bool canUpload,
+  }) => Card(
     child: Padding(
       padding: const EdgeInsets.all(14),
       child: Column(
@@ -381,6 +417,18 @@ class _DirectorNominationDetailState
           ),
           Text(course.resultLabel),
           if (course.note case final note?) Text(note),
+          if (course.certificateFileName case final name?)
+            Text('Chứng chỉ · $name'),
+          if (canUpload)
+            OutlinedButton.icon(
+              onPressed: busy ? null : () => _uploadCertificate(course),
+              icon: const Icon(Icons.upload_file_outlined),
+              label: Text(
+                course.certificateFileName == null
+                    ? 'Nộp chứng chỉ'
+                    : 'Thay chứng chỉ',
+              ),
+            ),
           if (editable)
             Wrap(
               spacing: 8,
@@ -391,6 +439,7 @@ class _DirectorNominationDetailState
                       : () async {
                           final result = await showDirectorTrainingResult(
                             context,
+                            hasCertificate: course.certificateFileName != null,
                           );
                           if (result == null || !mounted) return;
                           await _save(

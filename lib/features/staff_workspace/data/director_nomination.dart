@@ -6,6 +6,7 @@ class DirectorNomination {
     required this.nominatorName,
     required this.reason,
     required this.status,
+    this.memberUserId,
     this.proposedChoir,
     this.appointedChoir,
     this.reviewNote,
@@ -16,6 +17,7 @@ class DirectorNomination {
 
   final String id, memberName, nominatedById, nominatorName, reason;
   final NominationStatus status;
+  final String? memberUserId;
   final String? proposedChoir, appointedChoir, reviewNote, waiverReason;
   final DateTime? createdAt;
   final NominationStats? stats;
@@ -28,6 +30,7 @@ class DirectorNomination {
         nominatorName: json['nominatedByFullName'] as String,
         reason: json['reason'] as String,
         status: NominationStatus.fromWire(json['status']),
+        memberUserId: json['memberUserId'] as String?,
         proposedChoir: json['proposedChoirName'] as String?,
         appointedChoir: json['appointedChoirName'] as String?,
         reviewNote: json['reviewNote'] as String?,
@@ -108,10 +111,11 @@ class DirectorTraining {
       startDate = DateTime.parse(json['startDate'] as String),
       endDate = DateTime.tryParse(json['endDate']?.toString() ?? ''),
       result = json['result'] as String,
-      note = json['resultNote'] as String?;
+      note = json['resultNote'] as String?,
+      certificateFileName = json['certificateFileName'] as String?;
 
   final String id, name, result;
-  final String? organizer, note;
+  final String? organizer, note, certificateFileName;
   final DateTime startDate;
   final DateTime? endDate;
 
