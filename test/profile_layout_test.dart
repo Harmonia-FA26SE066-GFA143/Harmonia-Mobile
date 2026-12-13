@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,13 +10,96 @@ import 'package:harmonia_mobile/core/session/session_manager.dart';
 import 'package:harmonia_mobile/core/storage/secure_storage_service.dart';
 import 'package:harmonia_mobile/features/calendar/data/calendar_dto.dart';
 import 'package:harmonia_mobile/features/calendar/data/calendar_repository.dart';
+import 'package:harmonia_mobile/features/lookups/data/lookup_dto.dart';
+import 'package:harmonia_mobile/features/lookups/data/lookups_api_service.dart';
 import 'package:harmonia_mobile/features/practice/data/practice_repository.dart';
 import 'package:harmonia_mobile/features/profile/data/profile_repository.dart';
+import 'package:harmonia_mobile/features/profile/data/profile_models.dart';
 import 'package:harmonia_mobile/features/profile/presentation/profile_screen.dart';
 
 import 'support/fake_profile_repository.dart';
 
+class _DeclarationLookups implements LookupsApiService {
+  @override
+  Future<List<SkillDto>> getSkills({String? categoryId}) async => const [
+    SkillDto(id: 'piano', categoryId: 'music', name: 'Piano demo'),
+    SkillDto(id: 'guitar', categoryId: 'music', name: 'Guitar demo'),
+  ];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _DeclarationRepository extends MockProfileRepositoryImpl {
+  final uploads = <String, String>{};
+
+  @override
+  Future<MemberSkill> uploadSkillEvidence({
+    required String id,
+    required String filePath,
+    void Function(int sent, int total)? onSendProgress,
+  }) {
+    uploads[id] = filePath;
+    return super.uploadSkillEvidence(id: id, filePath: filePath);
+  }
+}
+
 void main() {
+  testWidgets('each selected skill uploads its own evidence', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final session = SessionManager(SecureStorageService());
+    await session.markAuthenticated(role: 'ChoirMember');
+    addTearDown(session.dispose);
+    final repo = _DeclarationRepository();
+    const channel = MethodChannel('harmonia/avatar_picker');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var picks = 0;
+    messenger.setMockMethodCallHandler(channel, (_) async {
+      return 'not-a-real-picker-cache/test-evidence-${++picks}.wav';
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sessionManagerProvider.overrideWithValue(session),
+          profileRepositoryProvider.overrideWithValue(repo),
+          lookupsApiServiceProvider.overrideWithValue(_DeclarationLookups()),
+          publicAppSettingsProvider.overrideWith(
+            (ref) async => const PublicAppSettings(choirName: 'Ca đoàn chung'),
+          ),
+        ],
+        child: const MaterialApp(home: ProfileScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final declare = find.widgetWithText(TextButton, 'Khai báo');
+    await tester.ensureVisible(declare);
+    await tester.tap(declare);
+    await tester.pumpAndSettle();
+    final piano = find.byKey(const ValueKey('skill-evidence-piano'));
+    final guitar = find.byKey(const ValueKey('skill-evidence-guitar'));
+    expect(piano, findsNothing);
+    expect(guitar, findsNothing);
+    for (final (skill, evidence) in [
+      ('Piano demo', piano),
+      ('Guitar demo', guitar),
+    ]) {
+      await tester.tap(find.text(skill));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(evidence);
+      await tester.tap(evidence);
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('test-evidence-1.wav'), findsOneWidget);
+    expect(find.text('test-evidence-2.wav'), findsOneWidget);
+    await tester.tap(find.text('Gửi bản khai kỹ năng (2)'));
+    await tester.pumpAndSettle();
+    expect(repo.uploads, {
+      'declaration-piano': 'not-a-real-picker-cache/test-evidence-1.wav',
+      'declaration-guitar': 'not-a-real-picker-cache/test-evidence-2.wav',
+    });
+  });
+
   testWidgets('paired dialog actions fit a narrow screen', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 640);
