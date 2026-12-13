@@ -98,6 +98,37 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets('rehearsal refresh removes a recording deleted elsewhere', (
+    tester,
+  ) async {
+    final repo = _StitchRehearsalCalendarRepo(hasDuration: false);
+    final session = SessionManager(SecureStorageService());
+    addTearDown(session.dispose);
+    var remoteDeleted = false;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sessionManagerProvider.overrideWithValue(session),
+          calendarRepositoryProvider.overrideWithValue(repo),
+          rehearsalRecordingsProvider('reh-a').overrideWith(
+            (ref) async => remoteDeleted
+                ? const <RehearsalRecording>[]
+                : repo.getRehearsalRecordings('reh-a'),
+          ),
+        ],
+        child: const MaterialApp(
+          home: RehearsalDetailScreen(rehearsalId: 'reh-a'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Bài hướng dẫn mẫu'), findsOneWidget);
+    remoteDeleted = true;
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pumpAndSettle();
+    expect(find.text('Bài hướng dẫn mẫu'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   for (final width in [360.0, 390.0]) {
     testWidgets('event song list header fits width $width with large text', (
       tester,

@@ -53,6 +53,8 @@ class _RehearsalDetailScreenState extends ConsumerState<RehearsalDetailScreen>
   StreamSubscription<void>? _playerCompleteSubscription;
   StreamSubscription<Duration>? _positionSubscription;
   StreamSubscription<Duration>? _durationSubscription;
+  late final Timer _recordingsRefreshTimer;
+  late final AppLifecycleListener _appLifecycle;
 
   String? _activeRecordingId;
   String? _loadingRecordingId;
@@ -62,6 +64,12 @@ class _RehearsalDetailScreenState extends ConsumerState<RehearsalDetailScreen>
   @override
   void initState() {
     super.initState();
+    _appLifecycle = AppLifecycleListener(onResume: _syncRecordings);
+    // The recording API does not publish deletion events to the app.
+    _recordingsRefreshTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _syncRecordings(),
+    );
     _playerStateSubscription = _audioPlayer.onPlayerStateChanged.listen((_) {
       if (mounted) setState(() {});
     });
@@ -88,6 +96,8 @@ class _RehearsalDetailScreenState extends ConsumerState<RehearsalDetailScreen>
 
   @override
   void dispose() {
+    _recordingsRefreshTimer.cancel();
+    _appLifecycle.dispose();
     unawaited(_playerStateSubscription?.cancel());
     unawaited(_playerCompleteSubscription?.cancel());
     unawaited(_positionSubscription?.cancel());
@@ -96,49 +106,77 @@ class _RehearsalDetailScreenState extends ConsumerState<RehearsalDetailScreen>
     super.dispose();
   }
 
-  Future<void> _togglePlayback(RehearsalRecording recording) async {
-    if (_loadingRecordingId != null) return;
-
-    if (_activeRecordingId == recording.id) {
-      if (_audioPlayer.state == PlayerState.playing) {
-        await _audioPlayer.pause();
-      } else if (_audioPlayer.state == PlayerState.paused) {
-        await _audioPlayer.resume();
-      } else if (recording.audioUrl.isNotEmpty) {
-        setState(() => _loadingRecordingId = recording.id);
-        try {
-          await _audioPlayer.play(UrlSource(recording.audioUrl));
-        } catch (_) {
-          ref.invalidate(rehearsalRecordingsProvider(widget.rehearsalId));
-          _showPlaybackError();
-        } finally {
-          if (mounted) setState(() => _loadingRecordingId = null);
-        }
-      }
+  void _syncRecordings() {
+    if (!mounted ||
+        ModalRoute.of(context)?.isCurrent == false ||
+        (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) !=
+            AppLifecycleState.resumed ||
+        _loadingRecordingId != null) {
       return;
     }
+    final provider = rehearsalRecordingsProvider(widget.rehearsalId);
+    if (!ref.read(provider).isLoading) ref.invalidate(provider);
+  }
 
-    if (recording.audioUrl.isEmpty) {
-      _showPlaybackError();
-      return;
-    }
-
+  Future<void> _resetPlayback() async {
     setState(() {
-      _loadingRecordingId = recording.id;
+      _activeRecordingId = null;
       _position = Duration.zero;
-      _duration =
-          recording.durationSeconds != null && recording.durationSeconds! > 0
-          ? Duration(seconds: recording.durationSeconds!)
-          : null;
+      _duration = null;
     });
     try {
       await _audioPlayer.stop();
-      await _audioPlayer.play(UrlSource(recording.audioUrl));
-      if (mounted) setState(() => _activeRecordingId = recording.id);
     } catch (_) {
-      // The backend URL is short-lived; refresh it without exposing it in logs/UI.
-      ref.invalidate(rehearsalRecordingsProvider(widget.rehearsalId));
-      _showPlaybackError();
+      // The player may have already released the stream.
+    }
+  }
+
+  Future<void> _togglePlayback(RehearsalRecording recording) async {
+    if (_loadingRecordingId != null) return;
+    final provider = rehearsalRecordingsProvider(widget.rehearsalId);
+    final session = ref.read(sessionManagerProvider);
+    final epoch = session.sessionEpoch;
+    setState(() => _loadingRecordingId = recording.id);
+    try {
+      if (_activeRecordingId == recording.id &&
+          _audioPlayer.state == PlayerState.playing) {
+        await _audioPlayer.pause();
+        return;
+      }
+      final recordings = await ref.refresh(provider.future);
+      if (!mounted || session.sessionEpoch != epoch) return;
+      final current = recordings
+          .where((item) => item.id == recording.id)
+          .firstOrNull;
+      if (current == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Bản ghi này đã được gỡ.')),
+        );
+        return;
+      }
+      if (_activeRecordingId == recording.id &&
+          _audioPlayer.state == PlayerState.paused) {
+        await _audioPlayer.resume();
+        return;
+      }
+      if (current.audioUrl.isEmpty) {
+        _showPlaybackError();
+        return;
+      }
+      await _audioPlayer.stop();
+      if (!mounted || session.sessionEpoch != epoch) return;
+      setState(() {
+        _activeRecordingId = current.id;
+        _position = Duration.zero;
+        final seconds = current.durationSeconds ?? 0;
+        _duration = seconds > 0 ? Duration(seconds: seconds) : null;
+      });
+      await _audioPlayer.play(UrlSource(current.audioUrl));
+    } catch (_) {
+      if (mounted && session.sessionEpoch == epoch) {
+        await _resetPlayback();
+        _showPlaybackError();
+      }
     } finally {
       if (mounted) setState(() => _loadingRecordingId = null);
     }
@@ -379,9 +417,17 @@ class _RehearsalDetailScreenState extends ConsumerState<RehearsalDetailScreen>
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(rehearsalDetailProvider(widget.rehearsalId));
-    final recordingsAsync = ref.watch(
-      rehearsalRecordingsProvider(widget.rehearsalId),
-    );
+    final recordingsProvider = rehearsalRecordingsProvider(widget.rehearsalId);
+    final recordingsAsync = ref.watch(recordingsProvider);
+    ref.listen(recordingsProvider, (_, next) {
+      final activeId = _activeRecordingId;
+      final recordings = next.asData?.value;
+      if (activeId != null &&
+          recordings != null &&
+          !recordings.any((item) => item.id == activeId)) {
+        unawaited(_resetPlayback());
+      }
+    });
     final choirName =
         ref.watch(publicAppSettingsProvider).asData?.value.choirName.trim() ??
         '';
@@ -396,6 +442,13 @@ class _RehearsalDetailScreenState extends ConsumerState<RehearsalDetailScreen>
           gradient: MemberChoirStyle.header,
           centerTitle: true,
           titleFontFamily: MemberChoirStyle.displayFont,
+          actions: [
+            IconButton(
+              tooltip: 'Tải lại buổi tập',
+              onPressed: _refreshAll,
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+          ],
           title: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
