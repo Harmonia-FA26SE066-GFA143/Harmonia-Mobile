@@ -152,6 +152,7 @@ class MemberEventDetail {
             .join(', '),
         participationStatus:
             participation?.status ?? ParticipationStatus.unknown,
+        participationNote: participation?.note,
         canRespond: participation?.canRespond ?? false,
         cannotRespondReason:
             participation?.cannotRespondReason ??

@@ -461,6 +461,10 @@ void main() {
     );
     await tester.tap(find.text('Respond'));
     await tester.pumpAndSettle();
+    expect(
+      find.widgetWithText(TextFormField, 'Ghi chú (không bắt buộc)'),
+      findsOneWidget,
+    );
     final submit = tester.getRect(
       find.widgetWithText(FilledButton, 'Đổi phản hồi'),
     );
@@ -505,8 +509,9 @@ class PendingCalendarRepository extends MockCalendarRepositoryImpl {
   @override
   Future<void> updateParticipation(
     String id,
-    ParticipationStatus status,
-  ) async {
+    ParticipationStatus status, {
+    String? note,
+  }) async {
     calls++;
     await reply.future;
     accepted = status;

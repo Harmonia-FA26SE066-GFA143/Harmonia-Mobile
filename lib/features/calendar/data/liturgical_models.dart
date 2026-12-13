@@ -26,6 +26,7 @@ class LiturgicalEvent {
   final String location; // 'Nhà thờ Giáo xứ (Cung thánh)'
   final String assignedVocalPart; // 'Soprano', 'Alto', 'Tenor', 'Bass'
   final ParticipationStatus participationStatus;
+  final String? participationNote;
   final bool canRespond;
   final String? cannotRespondReason;
   final bool hasApprovedSongList;
@@ -41,6 +42,7 @@ class LiturgicalEvent {
     required this.location,
     required this.assignedVocalPart,
     required this.participationStatus,
+    this.participationNote,
     this.canRespond = false,
     this.cannotRespondReason,
     this.hasApprovedSongList = true,
@@ -63,6 +65,7 @@ class LiturgicalEvent {
       location: location,
       assignedVocalPart: assignedVocalPart ?? this.assignedVocalPart,
       participationStatus: participationStatus ?? this.participationStatus,
+      participationNote: participationNote,
       canRespond: canRespond ?? this.canRespond,
       cannotRespondReason: cannotRespondReason ?? this.cannotRespondReason,
       hasApprovedSongList: hasApprovedSongList,

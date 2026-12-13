@@ -20,7 +20,11 @@ abstract class CalendarRepository {
     String? fromDate,
     String? toDate,
   });
-  Future<void> updateParticipation(String eventId, ParticipationStatus status);
+  Future<void> updateParticipation(
+    String eventId,
+    ParticipationStatus status, {
+    String? note,
+  });
 }
 
 class CalendarRepositoryImpl implements CalendarRepository {
@@ -80,6 +84,7 @@ class CalendarRepositoryImpl implements CalendarRepository {
             assignments[id]?.map((a) => a.skillName).toSet().join(', ') ?? '',
         participationStatus:
             participations[id]?.status ?? ParticipationStatus.unknown,
+        participationNote: participations[id]?.note,
         canRespond: participations[id]?.canRespond ?? false,
         cannotRespondReason:
             participations[id]?.cannotRespondReason ??
@@ -149,8 +154,9 @@ class CalendarRepositoryImpl implements CalendarRepository {
   @override
   Future<void> updateParticipation(
     String eventId,
-    ParticipationStatus status,
-  ) async {
+    ParticipationStatus status, {
+    String? note,
+  }) async {
     final epoch = apiService.sessionEpoch;
     final invitations = await apiService.getMyParticipations();
     if (apiService.sessionEpoch != epoch) throw const UnauthorizedException();
@@ -173,10 +179,11 @@ class CalendarRepositoryImpl implements CalendarRepository {
         code: 'EVENT_PARTICIPATION_ALREADY_RESPONDED',
       );
     }
+    final responseNote = note?.trim() ?? invitation.note;
     await apiService.respondParticipation(
       eventId,
       status,
-      note: invitation.note,
+      note: responseNote?.isNotEmpty == true ? responseNote : null,
       expectedSessionEpoch: epoch,
     );
   }
@@ -265,7 +272,11 @@ class CalendarNotifier extends Notifier<AsyncValue<List<LiturgicalEvent>>> {
     }
   }
 
-  Future<void> setParticipation(String eventId, ParticipationStatus status) {
+  Future<void> setParticipation(
+    String eventId,
+    ParticipationStatus status, {
+    String? note,
+  }) {
     if (_pending.containsKey(eventId)) return _pending[eventId]!;
     final session = ref.read(sessionManagerProvider);
     final epoch = session.sessionEpoch;
@@ -273,7 +284,7 @@ class CalendarNotifier extends Notifier<AsyncValue<List<LiturgicalEvent>>> {
     late final Future<void> request;
     request = Future<void>.microtask(() async {
       try {
-        await repository.updateParticipation(eventId, status);
+        await repository.updateParticipation(eventId, status, note: note);
       } finally {
         if (ref.mounted && epoch == session.sessionEpoch) {
           ref.invalidate(eventDetailProvider(eventId));

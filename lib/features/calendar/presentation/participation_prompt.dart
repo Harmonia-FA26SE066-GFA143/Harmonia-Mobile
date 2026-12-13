@@ -29,13 +29,43 @@ Future<void> showParticipationPrompt(
   }
   final epoch = ref.read(sessionManagerProvider).sessionEpoch;
   final isChange = event.participationStatus.isAnswer;
-  final confirmed = await showDialog<bool>(
+  final canAddNote =
+      status == ParticipationStatus.declined ||
+      status == ParticipationStatus.unsure;
+  var note = canAddNote ? event.participationNote ?? '' : '';
+  final formKey = GlobalKey<FormState>();
+  final replyNote = await showDialog<String>(
     context: context,
     builder: (dialogContext) => AlertDialog(
       title: Text(
         '${isChange ? 'Đổi sang' : 'Gửi phản hồi'}: ${status.label}?',
       ),
-      content: Text(event.title),
+      scrollable: true,
+      content: Form(
+        key: formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            Text(event.title),
+            if (canAddNote)
+              TextFormField(
+                initialValue: note,
+                onChanged: (value) => note = value,
+                maxLength: 300,
+                minLines: 2,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  labelText: 'Ghi chú (không bắt buộc)',
+                ),
+                validator: (value) => (value?.trim().length ?? 0) > 300
+                    ? 'Ghi chú tối đa 300 ký tự.'
+                    : null,
+              ),
+          ],
+        ),
+      ),
       actions: [
         Column(
           mainAxisSize: MainAxisSize.min,
@@ -46,12 +76,16 @@ Future<void> showParticipationPrompt(
               style: FilledButton.styleFrom(
                 minimumSize: const Size(0, MemberChoirStyle.dialogActionHeight),
               ),
-              onPressed: () => Navigator.pop(dialogContext, true),
+              onPressed: () {
+                if (formKey.currentState!.validate()) {
+                  Navigator.pop(dialogContext, note.trim());
+                }
+              },
               child: Text(isChange ? 'Đổi phản hồi' : 'Gửi phản hồi'),
             ),
             OutlinedButton(
               style: MemberChoirStyle.cancelButtonStyle,
-              onPressed: () => Navigator.pop(dialogContext, false),
+              onPressed: () => Navigator.pop(dialogContext),
               child: const Text('Quay lại'),
             ),
           ],
@@ -59,7 +93,7 @@ Future<void> showParticipationPrompt(
       ],
     ),
   );
-  if (confirmed != true ||
+  if (replyNote == null ||
       !context.mounted ||
       ref.read(sessionManagerProvider).sessionEpoch != epoch) {
     return;
@@ -68,8 +102,11 @@ Future<void> showParticipationPrompt(
     context: context,
     barrierDismissible: false,
     useSafeArea: false,
-    builder: (_) =>
-        _ParticipationRequestDialog(eventId: event.id, status: status),
+    builder: (_) => _ParticipationRequestDialog(
+      eventId: event.id,
+      status: status,
+      note: canAddNote ? replyNote : null,
+    ),
   );
   if (!context.mounted ||
       ref.read(sessionManagerProvider).sessionEpoch != epoch ||
@@ -90,9 +127,11 @@ Future<void> showParticipationPrompt(
 class _ParticipationRequestDialog extends ConsumerStatefulWidget {
   final String eventId;
   final ParticipationStatus status;
+  final String? note;
   const _ParticipationRequestDialog({
     required this.eventId,
     required this.status,
+    required this.note,
   });
   @override
   ConsumerState<_ParticipationRequestDialog> createState() =>
@@ -114,7 +153,7 @@ class _ParticipationRequestDialogState
     try {
       await ref
           .read(calendarNotifierProvider.notifier)
-          .setParticipation(widget.eventId, widget.status);
+          .setParticipation(widget.eventId, widget.status, note: widget.note);
     } catch (failure) {
       error = failure;
     }

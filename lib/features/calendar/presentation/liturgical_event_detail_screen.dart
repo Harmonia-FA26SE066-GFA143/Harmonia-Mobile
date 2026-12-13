@@ -402,6 +402,19 @@ class LiturgicalEventDetailScreen extends ConsumerWidget {
                                     ],
                                   ),
                                 ],
+                                if ((event.participationStatus ==
+                                            ParticipationStatus.declined ||
+                                        event.participationStatus ==
+                                            ParticipationStatus.unsure) &&
+                                    event.participationNote
+                                            ?.trim()
+                                            .isNotEmpty ==
+                                        true) ...[
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'Ghi chú: ${event.participationNote!.trim()}',
+                                  ),
+                                ],
                                 if (!event.canRespond &&
                                     event.cannotRespondReason != null) ...[
                                   const SizedBox(height: 8),

@@ -138,8 +138,9 @@ class MockCalendarRepositoryImpl implements CalendarRepository {
   @override
   Future<void> updateParticipation(
     String eventId,
-    ParticipationStatus status,
-  ) async {
+    ParticipationStatus status, {
+    String? note,
+  }) async {
     await Future.delayed(const Duration(milliseconds: 250));
     _events = _events.map((e) {
       if (e.id == eventId) {

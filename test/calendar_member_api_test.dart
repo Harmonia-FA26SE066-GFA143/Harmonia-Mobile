@@ -287,6 +287,22 @@ void main() {
     );
     expect(adapter.requests.where((r) => r.method == 'PUT').length, 2);
   });
+  test('sends a new participation note and can clear it', () async {
+    adapter.responseStatus = 'Invited';
+    adapter.allowResponse = true;
+    adapter.note = 'Ghi chú cũ';
+    await repo.updateParticipation(
+      id,
+      ParticipationStatus.declined,
+      note: '  Có lịch gia đình  ',
+    );
+    expect(adapter.requests.last.data, {
+      'status': 'Declined',
+      'note': 'Có lịch gia đình',
+    });
+    await repo.updateParticipation(id, ParticipationStatus.unsure, note: ' ');
+    expect(adapter.requests.last.data, {'status': 'Unsure'});
+  });
   test(
     'a 301-unit note prevents PUT even when the invitation is open',
     () async {

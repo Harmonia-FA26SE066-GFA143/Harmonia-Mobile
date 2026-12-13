@@ -700,6 +700,7 @@ class DelayedScheduleRepository extends MockCalendarRepositoryImpl {
   @override
   Future<void> updateParticipation(
     String id,
-    ParticipationStatus status,
-  ) async {}
+    ParticipationStatus status, {
+    String? note,
+  }) async {}
 }
