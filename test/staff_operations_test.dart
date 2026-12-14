@@ -43,6 +43,70 @@ void main() {
   const memberId = '10000000-0000-4000-8000-000000000003';
   const songId = '10000000-0000-4000-8000-000000000004';
   test(
+    'score parser keeps instrument pitch nullable and reads feedback',
+    () async {
+      final api = makeApi(
+        (_) => jsonResponse(200, {
+          'recordingKind': 'Instrument',
+          'score': 81,
+          'pitchScore': null,
+          'chordScore': 85,
+          'rhythmScore': 75,
+          'coveragePercent': 90,
+          'trackName': null,
+          'aiComment': 'Tập lại hợp âm đầu.',
+          'issues': [
+            {
+              'kind': 'WrongChord',
+              'startSeconds': 2,
+              'endSeconds': 5,
+              'amount': 30,
+            },
+          ],
+        }),
+      );
+      final score = await api.scoreSubmission(eventId);
+      expect(score.isInstrument, isTrue);
+      expect(score.pitch, isNull);
+      expect(score.chord, 85);
+      expect(score.comment, 'Tập lại hợp âm đầu.');
+      expect(score.issues.single, (
+        kind: 'WrongChord',
+        start: 2.0,
+        end: 5.0,
+        amount: 30.0,
+      ));
+    },
+  );
+
+  test(
+    'practice filters send only parameters supported by each endpoint',
+    () async {
+      final requests = <RequestOptions>[];
+      final api = makeApi((request) {
+        requests.add(request);
+        return jsonResponse(200, {
+          'items': [],
+          'pageNumber': 1,
+          'pageSize': 20,
+          'totalCount': 0,
+          'totalPages': 0,
+        });
+      });
+      const filters = (choirId: eventId, skillId: songId, keyword: 'Bè nữ');
+      await api.practiceAssignments(1, null, filters: filters);
+      await api.submissions(1, null, null, filters: filters);
+      await api.submissions(1, null, memberId, filters: filters);
+      for (final request in requests.take(2)) {
+        expect(request.queryParameters, containsPair('choirId', eventId));
+        expect(request.queryParameters, containsPair('skillId', songId));
+      }
+      expect(requests.last.queryParameters, containsPair('keyword', 'Bè nữ'));
+      expect(requests.last.queryParameters.containsKey('choirId'), isFalse);
+      expect(requests.last.queryParameters.containsKey('skillId'), isFalse);
+    },
+  );
+  test(
     'assignment update validates text and deadline and uses the edit contract',
     () async {
       final requests = <RequestOptions>[];

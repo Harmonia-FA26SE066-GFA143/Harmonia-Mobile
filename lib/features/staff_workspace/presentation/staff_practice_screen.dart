@@ -6,16 +6,130 @@ import 'package:go_router/go_router.dart';
 import 'package:audioplayers/audioplayers.dart';
 
 import '../../music/data/music_file_loader.dart';
+import '../../lookups/data/lookups_api_service.dart';
 import '../data/staff_operations_api.dart';
 import '../data/staff_dashboard_providers.dart';
 import '../data/staff_practice_providers.dart';
+import '../data/staff_workspace_repository.dart';
 import 'staff_ops_widgets.dart';
 
 final _submissions = FutureProvider.autoDispose.family(
-  (ref, (int, String?, String?) filter) => ref
+  (ref, (int, String?, String?, PracticeFilters) filter) => ref
       .watch(staffOperationsApiProvider)
-      .submissions(filter.$1, filter.$2, filter.$3),
+      .submissions(filter.$1, filter.$2, filter.$3, filters: filter.$4),
 );
+final _practiceFilterSkills = FutureProvider.autoDispose(
+  (ref) => ref.watch(lookupsApiServiceProvider).getSkills(),
+);
+
+class PracticeFilterButton extends StatelessWidget {
+  const PracticeFilterButton({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.keywordOnly = false,
+  });
+  final PracticeFilters value;
+  final ValueChanged<PracticeFilters> onChanged;
+  final bool keywordOnly;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: 'Lọc luyện tập',
+    icon: Icon(
+      value == emptyPracticeFilters ? Icons.filter_list : Icons.filter_alt,
+    ),
+    onPressed: () async {
+      var (:choirId, :skillId, :keyword) = value;
+      final filters = await showDialog<PracticeFilters>(
+        context: context,
+        builder: (_) => StatefulBuilder(
+          builder: (context, setState) => Consumer(
+            builder: (context, ref, _) {
+              final choirs = keywordOnly
+                  ? null
+                  : ref.watch(staffChoirsProvider);
+              final skills = keywordOnly
+                  ? null
+                  : ref.watch(_practiceFilterSkills);
+              return AlertDialog(
+                title: const Text('Lọc luyện tập'),
+                scrollable: true,
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 12,
+                  children: [
+                    if (choirs != null && skills != null) ...[
+                      OpsChoiceField(
+                        label: 'Ca đoàn',
+                        value: choirId,
+                        optional: true,
+                        emptyLabel: 'Tất cả',
+                        options: [
+                          for (final choir
+                              in choirs.value ?? const <StaffChoir>[])
+                            (id: choir.id, name: choir.name),
+                        ],
+                        onChanged: choirs.hasValue
+                            ? (v) => setState(() => choirId = v)
+                            : null,
+                      ),
+                      OpsChoiceField(
+                        label: 'Kỹ năng',
+                        value: skillId,
+                        optional: true,
+                        emptyLabel: 'Tất cả',
+                        options: [
+                          for (final skill in skills.value ?? [])
+                            (id: skill.id, name: skill.name),
+                        ],
+                        onChanged: skills.hasValue
+                            ? (v) => setState(() => skillId = v)
+                            : null,
+                      ),
+                      if (choirs.hasError || skills.hasError)
+                        TextButton(
+                          onPressed: () {
+                            ref.invalidate(staffChoirsProvider);
+                            ref.invalidate(_practiceFilterSkills);
+                          },
+                          child: const Text('Tải lại bộ lọc'),
+                        ),
+                    ],
+                    TextFormField(
+                      initialValue: keyword,
+                      maxLength: 100,
+                      decoration: const InputDecoration(labelText: 'Từ khóa'),
+                      onChanged: (v) =>
+                          keyword = v.trim().isEmpty ? null : v.trim(),
+                    ),
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () =>
+                        Navigator.pop(context, emptyPracticeFilters),
+                    child: const Text('Xóa bộ lọc'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context, (
+                      choirId: choirId,
+                      skillId: skillId,
+                      keyword: keyword,
+                    )),
+                    child: const Text('Áp dụng'),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+      if (context.mounted && filters != null) onChanged(filters);
+    },
+  );
+}
+
 final _submission = FutureProvider.autoDispose.family(
   (ref, String id) => ref.watch(staffOperationsApiProvider).submission(id),
 );
@@ -26,6 +140,17 @@ String _status(String value) => switch (value) {
   'NeedsRevision' => 'Cần luyện thêm',
   'Overdue' => 'Quá hạn',
   _ => value,
+};
+
+String? practiceScoreIssueLabel(String kind) => switch (kind) {
+  'Flat' => 'Hát thấp hơn mẫu',
+  'Sharp' => 'Hát cao hơn mẫu',
+  'Rushing' => 'Vào nhanh',
+  'Dragging' => 'Vào chậm',
+  'WrongChord' => 'Hợp âm chưa khớp',
+  'Stopped' => 'Có đoạn dừng',
+  'KeyShift' => 'Có dấu hiệu lệch tông. Hãy hỏi lại ca trưởng.',
+  _ => null,
 };
 
 Future<void> showAudioScore(
@@ -46,10 +171,32 @@ Future<void> showAudioScore(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (isMidiTrial) Text('Điểm tham khảo ${score.score}/100'),
-        if (score.track.isNotEmpty) Text(score.track),
-        Text('Cao độ ${score.pitch}/100'),
+        if (!score.isInstrument && score.track?.isNotEmpty == true)
+          Text(score.track!),
+        if (score.isInstrument && score.chord != null)
+          Text('Hợp âm ${score.chord}/100'),
+        if (!score.isInstrument && score.pitch != null)
+          Text('Cao độ ${score.pitch}/100'),
         Text('Nhịp ${score.rhythm}/100'),
         Text('Độ phủ ${score.coverage}%'),
+        if (!score.isInstrument &&
+            score.matchedTrack?.isNotEmpty == true &&
+            score.track?.isNotEmpty == true)
+          Text(
+            'Có vẻ bạn đang hát theo bè ${score.matchedTrack} thay vì bè ${score.track}.',
+          ),
+        for (final issue in score.issues)
+          if (practiceScoreIssueLabel(issue.kind) case final String label)
+            Text(
+              issue.kind == 'KeyShift'
+                  ? label
+                  : '${issue.start.toStringAsFixed(1)}–${issue.end.toStringAsFixed(1)} giây · $label',
+            ),
+        if (score.comment?.trim().isNotEmpty == true)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(score.comment!.trim()),
+          ),
         const SizedBox(height: 8),
         Text(
           isMidiTrial
@@ -97,10 +244,16 @@ class StaffSubmissionList extends ConsumerStatefulWidget {
 class _StaffSubmissionListState extends ConsumerState<StaffSubmissionList> {
   int _page = 1;
   late String? _statusFilter = widget.initialStatus;
+  PracticeFilters _filters = emptyPracticeFilters;
 
   @override
   Widget build(BuildContext context) {
-    final provider = _submissions((_page, _statusFilter, widget.assignmentId));
+    final provider = _submissions((
+      _page,
+      _statusFilter,
+      widget.assignmentId,
+      _filters,
+    ));
     return Column(
       children: [
         Padding(
@@ -133,6 +286,14 @@ class _StaffSubmissionListState extends ConsumerState<StaffSubmissionList> {
                 tooltip: 'Tải lại bản thu',
                 onPressed: () => ref.invalidate(provider),
                 icon: const Icon(Icons.refresh),
+              ),
+              PracticeFilterButton(
+                value: _filters,
+                keywordOnly: widget.assignmentId != null,
+                onChanged: (filters) => setState(() {
+                  _filters = filters;
+                  _page = 1;
+                }),
               ),
             ],
           ),

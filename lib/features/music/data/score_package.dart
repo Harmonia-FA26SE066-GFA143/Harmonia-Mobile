@@ -95,6 +95,48 @@ class _ScoreFileChanged implements Exception {
   const _ScoreFileChanged();
 }
 
+Future<int> downloadScoreMeasureCount(
+  ScorePackageDto package,
+  CancelToken cancel,
+) async {
+  final dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 15),
+      receiveTimeout: const Duration(seconds: 30),
+    ),
+  );
+  final directory = await (await getTemporaryDirectory()).createTemp(
+    'harmonia-score-outline-',
+  );
+  try {
+    final file = File('${directory.path}/notes.json');
+    await _download(
+      dio,
+      cancel,
+      package.notesUrl,
+      file,
+      package.notesSha256,
+      48 << 20,
+    );
+    return await compute(_measureCount, await file.readAsBytes());
+  } finally {
+    dio.close(force: true);
+    await _delete(directory);
+  }
+}
+
+int _measureCount(List<int> bytes) {
+  final json = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+  var count = 0;
+  for (final measure
+      in (json['measures'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>()) {
+    final index = measure['measureIndex'];
+    if (index is int && index >= count) count = index + 1;
+  }
+  return count;
+}
+
 const _downloadError = AppException(
   code: 'MATERIAL_SCORE_DOWNLOAD_FAILED',
   message: 'Không thể tải đủ tệp của bản nhạc. Vui lòng thử lại.',

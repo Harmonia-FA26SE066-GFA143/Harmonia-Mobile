@@ -12,11 +12,16 @@ import '../../choir_membership/data/choir_membership_api.dart'
 import '../../music/data/music_dto.dart';
 import '../../notifications/data/notification_dto.dart';
 import '../../practice/data/practice_audio_format.dart';
+import '../../practice/data/practice_models.dart'
+    show PracticeKind, PracticePassage, practicePassageFromJson;
+export '../../practice/data/practice_models.dart' show PracticeKind;
 import '../../profile/data/member_profile_dto.dart';
 import 'director_nomination.dart';
 import 'staff_documents.dart';
 
 typedef Choice = ({String id, String name});
+typedef PracticeFilters = ({String? choirId, String? skillId, String? keyword});
+const emptyPracticeFilters = (choirId: null, skillId: null, keyword: null);
 typedef StaffMemberSummary = ({
   String id,
   String name,
@@ -110,6 +115,11 @@ typedef StaffPracticeAssignment = ({
   String? eventId,
   String? choirId,
   String scope,
+  PracticeKind kind,
+  String? songId,
+  List<String> materialIds,
+  PracticePassage? passage,
+  int? referenceFileRevision,
   DateTime dueDate,
   int targetCount,
 });
@@ -139,10 +149,21 @@ typedef SubmissionFeedback = ({
 });
 typedef AudioScore = ({
   int score,
-  int pitch,
+  int? pitch,
+  int? chord,
+  bool isInstrument,
   int rhythm,
   int coverage,
-  String track,
+  String? track,
+  String? matchedTrack,
+  String? comment,
+  List<AudioScoreIssue> issues,
+});
+typedef AudioScoreIssue = ({
+  String kind,
+  double start,
+  double end,
+  double amount,
 });
 typedef StaffMessage = ({
   String id,
@@ -874,24 +895,42 @@ class StaffOperationsApi {
 
   Future<PagedList<StaffPracticeAssignment>> practiceAssignments(
     int page,
-    String? eventId,
-  ) => _page(ApiEndpoints.practiceAssignments, page, (row) {
-    final scope = _str(row, 'scope');
-    return (
-      id: _str(row, 'id'),
-      title: _str(row, 'title'),
-      instruction: row['instruction'] as String?,
-      eventId: row['eventId'] as String?,
-      choirId: row['choirId'] as String?,
-      scope: scope,
-      dueDate: DateTime.parse(_str(row, 'dueDate')),
-      targetCount: switch (scope) {
-        'SkillGroup' => (row['skillIds'] as List?)?.length ?? 0,
-        'Individual' => (row['memberIds'] as List?)?.length ?? 0,
-        _ => 0,
-      },
-    );
-  }, query: {'eventId': ?eventId});
+    String? eventId, {
+    PracticeFilters filters = emptyPracticeFilters,
+  }) => _page(
+    ApiEndpoints.practiceAssignments,
+    page,
+    (row) {
+      final scope = _str(row, 'scope');
+      return (
+        id: _str(row, 'id'),
+        title: _str(row, 'title'),
+        instruction: row['instruction'] as String?,
+        eventId: row['eventId'] as String?,
+        choirId: row['choirId'] as String?,
+        scope: scope,
+        kind: PracticeKind.fromWire(row['kind']),
+        songId: row['songId'] as String?,
+        materialIds: (row['materialIds'] as List? ?? const [])
+            .whereType<String>()
+            .toList(),
+        passage: practicePassageFromJson(row),
+        referenceFileRevision: row['referenceFileRevision'] as int?,
+        dueDate: DateTime.parse(_str(row, 'dueDate')),
+        targetCount: switch (scope) {
+          'SkillGroup' => (row['skillIds'] as List?)?.length ?? 0,
+          'Individual' => (row['memberIds'] as List?)?.length ?? 0,
+          _ => 0,
+        },
+      );
+    },
+    query: {
+      'eventId': ?eventId,
+      'choirId': ?filters.choirId,
+      'skillId': ?filters.skillId,
+      'keyword': ?filters.keyword,
+    },
+  );
 
   Future<void> createPracticeAssignment({
     required String choirId,
@@ -901,6 +940,8 @@ class StaffOperationsApi {
     required String title,
     String? instruction,
     required StaffPracticeScope scope,
+    PracticeKind? kind,
+    PracticePassage? passage,
     required DateTime dueDate,
     List<String> skillIds = const [],
     List<String> memberIds = const [],
@@ -916,6 +957,10 @@ class StaffOperationsApi {
         'title': title,
         'instruction': ?instruction,
         'scope': scope.wireName,
+        'kind': ?kind?.wireName,
+        'fromMeasure': ?passage?.fromMeasure,
+        'toMeasure': ?passage?.toMeasure,
+        'referenceMaterialId': ?passage?.referenceMaterialId,
         'dueDate': dueDate.toUtc().toIso8601String(),
         if (scope == StaffPracticeScope.skillGroup) 'skillIds': skillIds,
         if (scope == StaffPracticeScope.individual) 'memberIds': memberIds,
@@ -928,6 +973,10 @@ class StaffOperationsApi {
     required String title,
     String? instruction,
     required DateTime dueDate,
+    PracticeKind? kind,
+    PracticePassage? passage,
+    bool clearPassage = false,
+    DateTime? originalDueDate,
   }) async {
     _requireId(id);
     final name = title.trim();
@@ -936,7 +985,7 @@ class StaffOperationsApi {
         (instruction?.length ?? 0) > 1000) {
       throw const ValidationException(code: 'PRACTICE_ASSIGNMENT_TEXT_INVALID');
     }
-    if (!dueDate.isAfter(DateTime.now())) {
+    if (dueDate != originalDueDate && !dueDate.isAfter(DateTime.now())) {
       throw const ValidationException(code: 'PRACTICE_DUE_DATE_IN_PAST');
     }
     await _request<Object?>(
@@ -945,6 +994,11 @@ class StaffOperationsApi {
       body: {
         'title': name,
         'instruction': instruction,
+        'kind': ?kind?.wireName,
+        'fromMeasure': ?passage?.fromMeasure,
+        'toMeasure': ?passage?.toMeasure,
+        'referenceMaterialId': ?passage?.referenceMaterialId,
+        if (clearPassage) 'clearPassage': true,
         'dueDate': dueDate.toUtc().toIso8601String(),
       },
     );
@@ -995,13 +1049,21 @@ class StaffOperationsApi {
     String? status,
     String? assignment, {
     int pageSize = 20,
+    PracticeFilters filters = emptyPracticeFilters,
   }) => _page(
     assignment == null
         ? _submissions
         : '/api/practice-assignments/${_id(assignment)}/submissions',
     page,
     _submission,
-    query: {'status': ?status},
+    query: {
+      'status': ?status,
+      'keyword': ?filters.keyword,
+      if (assignment == null) ...{
+        'choirId': ?filters.choirId,
+        'skillId': ?filters.skillId,
+      },
+    },
     pageSize: pageSize,
   );
 
@@ -1010,10 +1072,23 @@ class StaffOperationsApi {
 
   AudioScore _score(Map<String, dynamic> row) => (
     score: _count(row, 'score'),
-    pitch: _count(row, 'pitchScore'),
+    pitch: (row['pitchScore'] as num?)?.toInt(),
+    chord: (row['chordScore'] as num?)?.toInt(),
+    isInstrument: row['recordingKind'] == 'Instrument',
     rhythm: _count(row, 'rhythmScore'),
     coverage: _count(row, 'coveragePercent'),
-    track: row['trackName'] as String? ?? '',
+    track: row['trackName'] as String?,
+    matchedTrack: row['matchedTrackName'] as String?,
+    comment: row['aiComment'] as String?,
+    issues: [
+      for (final issue in _rows(row['issues']))
+        (
+          kind: _str(issue, 'kind'),
+          start: (issue['startSeconds'] as num).toDouble(),
+          end: (issue['endSeconds'] as num).toDouble(),
+          amount: (issue['amount'] as num).toDouble(),
+        ),
+    ],
   );
 
   Future<AudioScore> scoreSubmission(String id) async => _score(

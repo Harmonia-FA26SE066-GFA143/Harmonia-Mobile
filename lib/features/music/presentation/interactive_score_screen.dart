@@ -475,7 +475,12 @@ class _ScorePlayerState extends State<_ScorePlayer> {
           children: [
             title,
             if (embedded)
-              SizedBox(height: 300, child: engraving)
+              LayoutBuilder(
+                builder: (context, constraints) => SizedBox(
+                  height: constraints.maxWidth.clamp(400.0, 540.0),
+                  child: engraving,
+                ),
+              )
             else
               Expanded(child: engraving),
             scrubber,

@@ -218,6 +218,8 @@ class PracticeRepositoryImpl implements PracticeRepository {
       title: title,
       songTitle: songTitle,
       songId: map['songId'] as String?,
+      kind: PracticeKind.fromWire(map['kind']),
+      passage: practicePassageFromJson(map),
       materials: [
         for (final item
             in (map['materials'] as List? ?? const [])

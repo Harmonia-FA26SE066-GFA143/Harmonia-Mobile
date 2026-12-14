@@ -72,6 +72,67 @@ void main() {
     },
   );
 
+  test('creates, reads and clears a passage using the API fields', () async {
+    const passage = (
+      fromMeasure: 3,
+      toMeasure: 8,
+      referenceMaterialId: 'score',
+    );
+    final deadline = DateTime.utc(2030);
+    const assignmentId = 'b8e53c21-00c8-44a6-8445-be27522c6aaa';
+    final api = makeApi((request) {
+      if (request.method == 'POST') {
+        expect(request.data, containsPair('fromMeasure', 3));
+        expect(request.data, containsPair('toMeasure', 8));
+        expect(request.data, containsPair('referenceMaterialId', 'score'));
+        return jsonResponse(200, {});
+      }
+      if (request.method == 'PUT') {
+        expect(request.data, containsPair('clearPassage', true));
+        expect(request.data, isNot(contains('fromMeasure')));
+        return jsonResponse(200, {});
+      }
+      return jsonResponse(200, {
+        'items': [
+          {
+            'id': assignmentId,
+            'title': 'Tập điệp khúc',
+            'scope': 'All',
+            'dueDate': deadline.toIso8601String(),
+            'songId': 'song',
+            'materialIds': ['score'],
+            'referenceMaterialId': 'score',
+            'referenceFileRevision': 4,
+            'fromMeasure': 3,
+            'toMeasure': 8,
+          },
+        ],
+        'pageNumber': 1,
+        'pageSize': 20,
+        'totalCount': 1,
+        'totalPages': 1,
+      });
+    });
+    await api.createPracticeAssignment(
+      choirId: 'choir',
+      songId: 'song',
+      materialIds: ['score'],
+      title: 'Tập điệp khúc',
+      scope: StaffPracticeScope.all,
+      dueDate: deadline,
+      passage: passage,
+    );
+    final row = (await api.practiceAssignments(1, null)).items.single;
+    expect(row.passage, passage);
+    expect(row.referenceFileRevision, 4);
+    await api.updatePracticeAssignment(
+      assignmentId,
+      title: row.title,
+      dueDate: deadline,
+      clearPassage: true,
+    );
+  });
+
   testWidgets(
     'assignment form requires a deadline and uses selected choir members',
     (tester) async {

@@ -1,14 +1,17 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide MaterialType;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/widgets/harmonia_svg_art.dart';
 import '../../../core/errors/app_exceptions.dart';
+import '../../music/data/music_dto.dart' show MaterialType;
+import '../../practice/data/practice_models.dart';
 import '../data/staff_operations_api.dart';
 import '../data/staff_practice_providers.dart';
 import '../data/staff_workspace_repository.dart';
 import 'staff_assignment_form.dart';
 import 'staff_ops_widgets.dart';
+import 'staff_practice_passage_fields.dart';
 import 'staff_practice_screen.dart';
 
 class StaffPracticeWorkspace extends StatelessWidget {
@@ -126,6 +129,7 @@ class _AssignmentsTabState extends ConsumerState<_AssignmentsTab>
     with OpsActions<_AssignmentsTab> {
   int _page = 1;
   late String? _eventId = widget.initialEventId;
+  PracticeFilters _filters = emptyPracticeFilters;
 
   Future<void> _edit(StaffPracticeAssignment assignment) async {
     final changed = await showDialog<bool>(
@@ -168,7 +172,11 @@ class _AssignmentsTabState extends ConsumerState<_AssignmentsTab>
 
   @override
   Widget build(BuildContext context) {
-    final provider = staffPracticeAssignmentsProvider((_page, _eventId));
+    final provider = staffPracticeAssignmentsProvider((
+      _page,
+      _eventId,
+      _filters,
+    ));
     final choirs =
         ref.watch(staffChoirsProvider).asData?.value ?? const <StaffChoir>[];
     final events =
@@ -184,6 +192,16 @@ class _AssignmentsTabState extends ConsumerState<_AssignmentsTab>
             _eventId = event;
             _page = 1;
           }),
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: PracticeFilterButton(
+            value: _filters,
+            onChanged: (filters) => setState(() {
+              _filters = filters;
+              _page = 1;
+            }),
+          ),
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -207,6 +225,8 @@ class _AssignmentsTabState extends ConsumerState<_AssignmentsTab>
                     title: row.title,
                     subtitle: [
                       'Hạn nộp ${opsTime(row.dueDate)}',
+                      row.kind.label,
+                      if (row.passage case final passage?) passage.label,
                       switch (row.scope) {
                         'All' => StaffPracticeScope.all.label,
                         'SkillGroup' => '${row.targetCount} kỹ năng',
@@ -277,6 +297,9 @@ class _EditAssignmentDialogState extends ConsumerState<_EditAssignmentDialog>
   late String _title = widget.assignment.title;
   late String _instruction = widget.assignment.instruction ?? '';
   late DateTime _deadline = widget.assignment.dueDate;
+  late PracticeKind _kind = widget.assignment.kind;
+  PracticePassage? _passage;
+  bool _clearPassage = false;
 
   Future<void> _pickDeadline() async {
     final now = DateTime.now();
@@ -289,6 +312,9 @@ class _EditAssignmentDialogState extends ConsumerState<_EditAssignmentDialog>
 
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
+    _passage = null;
+    _clearPassage = false;
+    _form.currentState!.save();
     final api = ref.read(staffOperationsApiProvider);
     if (await runAction(
           () => api.updatePracticeAssignment(
@@ -298,6 +324,10 @@ class _EditAssignmentDialogState extends ConsumerState<_EditAssignmentDialog>
                 ? null
                 : _instruction.trim(),
             dueDate: _deadline,
+            originalDueDate: widget.assignment.dueDate,
+            kind: _kind == widget.assignment.kind ? null : _kind,
+            passage: _passage,
+            clearPassage: _clearPassage,
           ),
         ) &&
         mounted) {
@@ -341,12 +371,63 @@ class _EditAssignmentDialogState extends ConsumerState<_EditAssignmentDialog>
                   ? 'Hướng dẫn tối đa 1000 ký tự.'
                   : null,
             ),
+            if (widget.assignment.songId case final songId?
+                when widget.assignment.materialIds.isNotEmpty)
+              OpsAsync(
+                value: ref.watch(staffPracticeMaterialsProvider(songId)),
+                onRetry: () =>
+                    ref.invalidate(staffPracticeMaterialsProvider(songId)),
+                data: (materials) {
+                  final assignment = widget.assignment;
+                  final scores = [
+                    for (final item in materials)
+                      if (item.materialType == MaterialType.interactiveScore &&
+                          assignment.materialIds.contains(item.id))
+                        (id: item.id, name: item.title),
+                  ];
+                  final saved = assignment.passage;
+                  if (scores.isEmpty ||
+                      (saved != null &&
+                          !scores.any(
+                            (score) => score.id == saved.referenceMaterialId,
+                          ))) {
+                    return saved == null
+                        ? const SizedBox.shrink()
+                        : Text(
+                            '${saved.label} · Chưa tải được bản nhạc tham chiếu.',
+                          );
+                  }
+                  return StaffPracticePassageFields(
+                    scores: scores,
+                    enabled: !busy,
+                    initialPassage: saved,
+                    initialRevision: assignment.referenceFileRevision,
+                    onSaved: (passage, referenceChanged) {
+                      if (passage != saved || referenceChanged) {
+                        _passage = passage;
+                        _clearPassage = passage == null && saved != null;
+                      }
+                    },
+                  );
+                },
+              ),
+            OpsChoiceField(
+              label: 'Loại bài tập',
+              options: practiceKindChoices,
+              value: _kind.wireName,
+              onChanged: busy
+                  ? null
+                  : (value) => setState(() {
+                      _kind = PracticeKind.fromWire(value);
+                    }),
+            ),
             OpsTile(
               title: 'Hạn nộp',
               subtitle: opsTime(_deadline),
               onTap: busy ? null : _pickDeadline,
             ),
-            if (!_deadline.isAfter(DateTime.now()))
+            if (_deadline != widget.assignment.dueDate &&
+                !_deadline.isAfter(DateTime.now()))
               const Text('Chọn hạn nộp ở tương lai.'),
             actionState,
           ],

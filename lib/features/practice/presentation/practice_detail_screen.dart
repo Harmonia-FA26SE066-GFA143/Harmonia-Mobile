@@ -21,14 +21,16 @@ import '../../../core/di/core_providers.dart';
 import '../../../core/errors/app_exceptions.dart';
 import '../../../core/errors/error_messages.dart';
 import '../../music/data/music_dto.dart' show MaterialType;
+import '../../music/data/music_file_loader.dart';
+import '../../music/data/music_repository.dart';
 import '../../music/presentation/interactive_score_screen.dart';
+import '../../staff_workspace/data/staff_documents.dart';
 import '../../staff_workspace/data/staff_operations_api.dart';
-import '../../staff_workspace/presentation/staff_practice_screen.dart'
-    show showAudioScore;
 import '../data/practice_audio_format.dart';
 import '../data/practice_models.dart';
 import '../data/practice_repository.dart';
 import 'practice_materials_panel.dart';
+import 'practice_trial_result_screen.dart';
 
 class PracticeDetailScreen extends ConsumerStatefulWidget {
   final String assignmentId;
@@ -42,26 +44,35 @@ class PracticeDetailScreen extends ConsumerStatefulWidget {
 
 class _PracticeRecordingDraft {
   final String filePath;
+  final String? sourceName;
+  final int number;
   final int durationSeconds;
   final DateTime recordedAt;
   final bool isSilent;
+  final List<double> levels;
 
   const _PracticeRecordingDraft({
     required this.filePath,
+    this.sourceName,
+    required this.number,
     required this.durationSeconds,
     required this.recordedAt,
     required this.isSilent,
+    required this.levels,
   });
 }
 
 class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
     with WidgetsBindingObserver {
   static const _minRecordingSeconds = 5;
+  static const _audioExtensions = ['mp3', 'm4a', 'wav'];
+  static const _maxAudioBytes = 20 * 1024 * 1024;
   static const _shortRecordingMessage =
       'Bản thu phải dài ít nhất $_minRecordingSeconds giây. Vui lòng thu âm lại.';
 
   final AudioRecorder _audioRecorder = AudioRecorder();
   late final AudioPlayer _audioPlayer;
+  AudioPlayer? _backingPlayer;
 
   bool _isRecording = false;
   bool _isPlayingDraft = false;
@@ -71,6 +82,8 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
   bool _isProcessingAction = false;
   bool _isAppActive = true;
   bool _confirmingExit = false;
+  bool _confirmingSubmission = false;
+  bool _isImportingDraft = false;
 
   double _currentAmplitudeDb = -160.0;
   double _maxRecordedAmplitudeDb = -160.0;
@@ -80,6 +93,7 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
   String? _recordedFilePath;
   PracticeAssignment? _draftAssignment;
   final List<_PracticeRecordingDraft> _recordingDrafts = [];
+  int _nextDraftNumber = 1;
   final _practiceScoreKey = GlobalKey();
   final _draftsKey = GlobalKey();
   String? _playingDraftPath;
@@ -110,6 +124,7 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
     _recordTimer?.cancel();
     _playerCompleteSubscription?.cancel();
     _audioPlayer.dispose();
+    _backingPlayer?.dispose();
     _audioRecorder.dispose();
     super.dispose();
   }
@@ -155,6 +170,69 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
     return false;
   }
 
+  Future<AudioPlayer?> _prepareRecordingAudio(
+    PracticeAssignment assignment,
+    bool Function() canContinue,
+  ) async {
+    final songId = assignment.songId;
+    if (songId == null || songId.isEmpty) return null;
+    final repository = ref.read(musicRepositoryProvider);
+    for (final attachment in assignment.materials) {
+      if (attachment.type != MaterialType.sampleAudio &&
+          attachment.type != MaterialType.rehearsalMaterial) {
+        continue;
+      }
+      final material = await repository.getMyMaterial(attachment.id, songId);
+      if (!canContinue()) return null;
+      if (material == null) continue;
+      final extension = material.fileName.split('.').last.toLowerCase();
+      final String url;
+      if (extension == 'mid' || extension == 'midi') {
+        final playback = await repository.getMaterialPlayback(material.id);
+        if (!canContinue()) return null;
+        if (playback.status != 'Ready') continue;
+        url = playback.audioUrl;
+      } else if (const {
+        'mp3',
+        'm4a',
+        'wav',
+        'aac',
+        'ogg',
+      }.contains(extension)) {
+        url = material.fileUrl;
+      } else {
+        continue;
+      }
+      final uri = MusicFileLoader.validatedUrl(url);
+      final player = _backingPlayer ??= AudioPlayer();
+      await player.setAudioContext(
+        AudioContext(
+          // The microphone keeps Android audio focus while the guide plays.
+          android: const AudioContextAndroid(
+            audioFocus: AndroidAudioFocus.none,
+          ),
+          iOS: AudioContextIOS(
+            category: AVAudioSessionCategory.playAndRecord,
+            options: const {AVAudioSessionOptions.defaultToSpeaker},
+          ),
+        ),
+      );
+      if (!canContinue()) return null;
+      await player.setSource(UrlSource(uri.toString()));
+      return canContinue() ? player : null;
+    }
+    return null;
+  }
+
+  void _showRecordingAudioError() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Không phát được audio đi kèm. Bạn vẫn có thể thu âm.'),
+        backgroundColor: AppColors.statusWarning,
+      ),
+    );
+  }
+
   Future<void> _startRecording() async {
     if (_isSubmitting || _isRecording || _isProcessingAction || !_isAppActive) {
       return;
@@ -162,16 +240,19 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
     if (!_ensureCanSubmit()) return;
     final assignment = ref
         .read(practiceDetailProvider(widget.assignmentId))
-        .asData!
-        .value;
+        .asData
+        ?.value;
+    if (assignment == null) return;
     final session = ref.read(sessionManagerProvider.notifier);
     final epoch = session.sessionEpoch;
+    bool canContinue() =>
+        mounted && _isAppActive && session.sessionEpoch == epoch;
     setState(() => _isProcessingAction = true);
 
     try {
       // 1. Request microphone permission
       final micStatus = await Permission.microphone.request();
-      if (!mounted || !_isAppActive || session.sessionEpoch != epoch) return;
+      if (!canContinue()) return;
       if (!micStatus.isGranted) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -189,17 +270,26 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
       if (!await _audioRecorder.hasPermission()) {
         return;
       }
-      if (!mounted || !_isAppActive) return;
+      if (!canContinue()) return;
 
       // 2. Stop player if previewing previous draft
       if (_isPlayingDraft) {
         await _audioPlayer.stop();
         if (mounted) setState(() => _isPlayingDraft = false);
       }
+      if (!canContinue()) return;
+
+      AudioPlayer? backingPlayer;
+      try {
+        backingPlayer = await _prepareRecordingAudio(assignment, canContinue);
+      } catch (_) {
+        if (canContinue()) _showRecordingAudioError();
+      }
+      if (!canContinue()) return;
 
       // 3. Prepare temporary recording file
       final tempDir = await getTemporaryDirectory();
-      if (!mounted || !_isAppActive || session.sessionEpoch != epoch) return;
+      if (!canContinue()) return;
       // Permission or assignment state may change while native dialogs are open.
       if (!_ensureCanSubmit()) return;
       final filePath =
@@ -219,7 +309,7 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
         path: filePath,
       );
 
-      if (!mounted || session.sessionEpoch != epoch) {
+      if (!canContinue()) {
         await _audioRecorder.stop();
         return;
       }
@@ -251,9 +341,6 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
                 _currentAmplitudeDb = amp.current;
                 _amplitudeQueried = true;
                 if (amp.current.isFinite) {
-                  if (_recordingLevels.length == 40) {
-                    _recordingLevels.removeAt(0);
-                  }
                   _recordingLevels.add(
                     ((amp.current + 60) / 60).clamp(0.0, 1.0),
                   );
@@ -272,6 +359,16 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
           }
         }
       });
+      if (backingPlayer != null) {
+        try {
+          await backingPlayer.resume();
+          if (!canContinue() && mounted) {
+            await backingPlayer.stop();
+          }
+        } catch (_) {
+          if (canContinue()) _showRecordingAudioError();
+        }
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -283,7 +380,7 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
       }
     } finally {
       if (mounted) setState(() => _isProcessingAction = false);
-      if (mounted && !_isAppActive && _isRecording) {
+      if (mounted && !canContinue() && _isRecording) {
         unawaited(_stopRecording());
       }
     }
@@ -298,7 +395,19 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
     final isTooShort = actualSeconds < _minRecordingSeconds;
 
     try {
-      final path = await _audioRecorder.stop();
+      String? path;
+      try {
+        path = await _audioRecorder.stop();
+      } finally {
+        final player = _backingPlayer;
+        if (player != null && player.state == PlayerState.playing) {
+          try {
+            await player.stop();
+          } catch (_) {
+            // The microphone has already stopped.
+          }
+        }
+      }
       final finalPath = path ?? _recordedFilePath;
       final fileExists = finalPath != null && File(finalPath).existsSync();
       if (fileExists && isTooShort) {
@@ -319,9 +428,11 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
             0,
             _PracticeRecordingDraft(
               filePath: finalPath,
+              number: _nextDraftNumber++,
               durationSeconds: actualSeconds,
               recordedAt: DateTime.now(),
               isSilent: isSilent,
+              levels: _draftLevels(),
             ),
           );
         }
@@ -358,12 +469,16 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
         if (mounted) {
           setState(() {
             _isPlayingDraft = false;
-            _playingDraftPath = null;
           });
         }
       } else {
-        if (_isPlayingDraft) await _audioPlayer.stop();
-        await _audioPlayer.play(DeviceFileSource(filePath));
+        if (_playingDraftPath == filePath &&
+            _audioPlayer.state == PlayerState.paused) {
+          await _audioPlayer.resume();
+        } else {
+          if (_isPlayingDraft) await _audioPlayer.stop();
+          await _audioPlayer.play(DeviceFileSource(filePath));
+        }
         if (!mounted) return;
         if (!_isAppActive) {
           await _audioPlayer.pause();
@@ -427,6 +542,18 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
     return '$mins:$secs';
   }
 
+  List<double> _draftLevels() {
+    final count = _recordingLevels.length;
+    if (count <= 40) return List.of(_recordingLevels);
+    return List.generate(40, (index) {
+      final from = index * count ~/ 40;
+      final to = (index + 1) * count ~/ 40;
+      return _recordingLevels
+          .getRange(from, to)
+          .reduce((first, second) => first > second ? first : second);
+    });
+  }
+
   Future<void> _confirmExit() async {
     if (_confirmingExit || _isSubmitting || _isProcessingAction) return;
     _confirmingExit = true;
@@ -470,7 +597,7 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
     }
   }
 
-  Future<void> _scoreDraft(_PracticeRecordingDraft draft) async {
+  Future<void> _scoreDraft(String path) async {
     if (_isSubmitting || _isRecording || _isProcessingAction) {
       return;
     }
@@ -478,15 +605,14 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
     final session = ref.read(sessionManagerProvider.notifier);
     final epoch = session.sessionEpoch;
     setState(() {
-      _scoringDraftPath = draft.filePath;
+      _scoringDraftPath = path;
       _isProcessingAction = true;
     });
-    AudioScore? score;
     try {
-      final file = File(draft.filePath);
+      final file = File(path);
       final size = await file.length();
       if (size == 0 ||
-          size > 20 * 1024 * 1024 ||
+          size > _maxAudioBytes ||
           PracticeAudioFormat.fromFile(file) == null) {
         throw const AppException(
           code: 'PRACTICE_DRAFT_INVALID',
@@ -494,7 +620,34 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
         );
       }
       if (!mounted || session.sessionEpoch != epoch) return;
-      score = await api.scoreDraft(widget.assignmentId, draft.filePath);
+      final assignment =
+          ref.read(practiceDetailProvider(widget.assignmentId)).asData?.value ??
+          _draftAssignment;
+      if (assignment == null) return;
+      if (_isPlayingDraft) {
+        await _audioPlayer.stop();
+        if (!mounted) return;
+        setState(() {
+          _isPlayingDraft = false;
+          _playingDraftPath = null;
+        });
+      }
+      while (mounted && session.sessionEpoch == epoch) {
+        setState(() => _scoringDraftPath = path);
+        final score = await api.scoreDraft(widget.assignmentId, path);
+        if (!mounted || session.sessionEpoch != epoch) return;
+        setState(() => _scoringDraftPath = null);
+        final retry = await Navigator.of(context).push<bool>(
+          MaterialPageRoute(
+            builder: (_) => PracticeTrialResultScreen(
+              assignment: assignment,
+              score: score,
+              filePath: path,
+            ),
+          ),
+        );
+        if (retry != true) break;
+      }
     } catch (error) {
       if (mounted && session.sessionEpoch == epoch) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -517,8 +670,309 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
         });
       }
     }
-    if (score != null && mounted && session.sessionEpoch == epoch) {
-      await showAudioScore(context, score, isMidiTrial: true);
+  }
+
+  Future<void> _importSubmissionDraft() async {
+    if (_isSubmitting ||
+        _isRecording ||
+        _isProcessingAction ||
+        !_ensureCanSubmit()) {
+      return;
+    }
+    final session = ref.read(sessionManagerProvider.notifier);
+    final epoch = session.sessionEpoch;
+    bool current() => mounted && session.sessionEpoch == epoch;
+    setState(() {
+      _isProcessingAction = true;
+      _isImportingDraft = true;
+    });
+    StaffDocument? pending;
+    AudioPlayer? probe;
+    try {
+      final document = await StaffDocuments.pick(_audioExtensions);
+      pending = document;
+      if (document == null || !current()) return;
+      final file = File(document.path);
+      final format = PracticeAudioFormat.fromFile(file);
+      final size = await file.length();
+      if (format == null || size == 0 || size > _maxAudioBytes) {
+        throw const AppException(
+          code: 'PRACTICE_DRAFT_INVALID',
+          message: 'Chọn tệp MP3, M4A hoặc WAV hợp lệ, tối đa 20 MB.',
+        );
+      }
+      if (!current()) return;
+      probe = AudioPlayer();
+      await probe.setSource(
+        DeviceFileSource(file.path, mimeType: format.contentType),
+      );
+      final duration = await probe.getDuration();
+      if (!current()) return;
+      if (duration == null || duration <= Duration.zero) {
+        throw const AppException(
+          code: 'PRACTICE_DRAFT_DURATION_UNKNOWN',
+          message: 'Không đọc được thời lượng của tệp âm thanh.',
+        );
+      }
+      if (duration < const Duration(seconds: _minRecordingSeconds) ||
+          duration > const Duration(hours: 1)) {
+        throw const AppException(
+          code: 'PRACTICE_DRAFT_DURATION_INVALID',
+          message: 'Tệp âm thanh phải dài từ 5 giây đến 60 phút.',
+        );
+      }
+      if (!_ensureCanSubmit()) return;
+      final assignment = ref
+          .read(practiceDetailProvider(widget.assignmentId))
+          .asData
+          ?.value;
+      if (assignment == null) return;
+      setState(() {
+        _draftAssignment = assignment;
+        _recordingDrafts.insert(
+          0,
+          _PracticeRecordingDraft(
+            filePath: file.path,
+            sourceName: document.name,
+            number: _nextDraftNumber++,
+            durationSeconds: duration.inSeconds,
+            recordedAt: DateTime.now(),
+            isSilent: false,
+            levels: const [],
+          ),
+        );
+      });
+      pending = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(_draftsKey));
+    } catch (error) {
+      if (mounted && session.sessionEpoch == epoch) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.error,
+            content: Text(
+              ErrorMessages.forException(
+                error,
+                defaultMessage:
+                    'Không thể mở tệp âm thanh để nộp. Vui lòng chọn tệp khác.',
+              ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      try {
+        await probe?.dispose();
+      } catch (_) {
+        // The draft belongs to the screen independently of the probe.
+      }
+      await pending?.dispose();
+      if (mounted) {
+        setState(() {
+          _isProcessingAction = false;
+          _isImportingDraft = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _confirmSubmission(
+    _PracticeRecordingDraft draft,
+    PracticeAssignment assignment,
+  ) async {
+    if (_confirmingSubmission ||
+        _isSubmitting ||
+        _isRecording ||
+        _isProcessingAction ||
+        !_ensureCanSubmit()) {
+      return;
+    }
+    final session = ref.read(sessionManagerProvider.notifier);
+    final epoch = session.sessionEpoch;
+    _confirmingSubmission = true;
+    try {
+      final confirmed = await showModalBottomSheet<bool>(
+        context: context,
+        useSafeArea: true,
+        isScrollControlled: true,
+        showDragHandle: true,
+        backgroundColor: MemberChoirStyle.paper,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          side: BorderSide(color: AppColors.outline),
+        ),
+        builder: (sheetContext) => SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 14,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Nộp bản thu cho Ca trưởng',
+                        style: AppTypography.titleLarge.copyWith(
+                          color: MemberChoirStyle.wine,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Đóng xác nhận',
+                      onPressed: () => Navigator.pop(sheetContext),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+                Card(
+                  margin: EdgeInsets.zero,
+                  elevation: 0,
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: const BorderSide(color: AppColors.outline),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 8,
+                      children: [
+                        Text(
+                          assignment.songTitle,
+                          style: AppTypography.titleMedium.copyWith(
+                            fontFamily: MemberChoirStyle.displayFont,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          'Bản thu ${draft.number} · Thời lượng: ${_formatTime(draft.durationSeconds)} · '
+                          '${DateFormat('dd/MM HH:mm').format(draft.recordedAt)}',
+                        ),
+                        if (draft.sourceName case final name?)
+                          Text(
+                            name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        StreamBuilder(
+                          stream: _audioPlayer.onPlayerStateChanged,
+                          builder: (_, _) {
+                            final playing =
+                                _audioPlayer.state == PlayerState.playing &&
+                                _playingDraftPath == draft.filePath;
+                            return Row(
+                              spacing: 8,
+                              children: [
+                                IconButton.filled(
+                                  tooltip: playing
+                                      ? 'Tạm dừng nghe thử'
+                                      : 'Nghe bản sắp nộp',
+                                  onPressed: () =>
+                                      _togglePlayDraft(draft.filePath),
+                                  icon: Icon(
+                                    playing
+                                        ? Icons.pause_rounded
+                                        : Icons.play_arrow_rounded,
+                                  ),
+                                ),
+                                if (draft.levels.isNotEmpty)
+                                  CustomPaint(
+                                    size: const Size(40, 20),
+                                    painter: _RecordingLevelPainter(
+                                      draft.levels,
+                                      progress: 1,
+                                    ),
+                                  ),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        _formatTime(draft.durationSeconds),
+                                        style: AppTypography.labelLarge,
+                                      ),
+                                      const Text('Nghe lại trước khi gửi'),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 8,
+                  children: [
+                    Icon(
+                      Icons.info_outline_rounded,
+                      size: 16,
+                      color: AppColors.muted,
+                    ),
+                    Expanded(
+                      child: Text(
+                        'Ca trưởng sẽ nghe bản thu này và gửi nhận xét.',
+                      ),
+                    ),
+                  ],
+                ),
+                MemberChoirStyle.pairedActions(
+                  cancel: OutlinedButton(
+                    style: MemberChoirStyle.cancelButtonStyle.copyWith(
+                      foregroundColor: const WidgetStatePropertyAll(
+                        MemberChoirStyle.ink,
+                      ),
+                      textStyle: WidgetStatePropertyAll(
+                        AppTypography.labelLarge.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    onPressed: () => Navigator.pop(sheetContext),
+                    child: const Text('Quay lại'),
+                  ),
+                  confirm: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: MemberChoirStyle.accent,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(
+                        0,
+                        MemberChoirStyle.dialogActionHeight,
+                      ),
+                    ),
+                    onPressed: () {
+                      if (!_isProcessingAction) {
+                        Navigator.pop(sheetContext, true);
+                      }
+                    },
+                    icon: const Icon(Icons.send_rounded, size: 18),
+                    label: const Text('Nộp bản thu'),
+                  ),
+                ),
+                Text(
+                  'Sau khi nộp, bản thu chuyển sang Đang chờ duyệt.',
+                  style: AppTypography.bodySmall.copyWith(
+                    color: AppColors.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (confirmed == true && mounted && session.sessionEpoch == epoch) {
+        await _submitRecording(draft);
+      }
+    } finally {
+      _confirmingSubmission = false;
     }
   }
 
@@ -582,7 +1036,7 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
         return;
       }
 
-      if (fileSize > 20 * 1024 * 1024) {
+      if (fileSize > _maxAudioBytes) {
         if (mounted) {
           setState(() => _isSubmitting = false);
           ScaffoldMessenger.of(context).showSnackBar(
@@ -617,7 +1071,7 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
       if (!mounted || session.sessionEpoch != epoch) return;
       if (!_ensureCanSubmit()) return;
 
-      if (_isPlayingDraft && _playingDraftPath == submitFilePath) {
+      if (_isPlayingDraft) {
         await _audioPlayer.stop();
         if (mounted) {
           setState(() {
@@ -690,176 +1144,183 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
     PracticeAssignment assignment, {
     required bool canSubmit,
   }) {
-    final isPlaying = _isPlayingDraft && _playingDraftPath == draft.filePath;
-    final isScoringDraft = _scoringDraftPath == draft.filePath;
-    final hasPreviousSubmission =
+    final selected = _playingDraftPath == draft.filePath;
+    final playing = _isPlayingDraft && selected;
+    final scoring = _scoringDraftPath == draft.filePath;
+    final locked = _isSubmitting || _isRecording || _isProcessingAction;
+    final replaces =
         assignment.status == PracticeStatus.submitted ||
         assignment.status == PracticeStatus.needsRevision;
-    const playerColor = MemberChoirStyle.accent;
-
-    return Container(
-      padding: const EdgeInsets.all(12),
+    final theme = Theme.of(context);
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: const Color(0xFF1C3047),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.outline, width: 1.2),
+        color: MemberChoirStyle.paper,
+        border: Border.all(color: MemberChoirStyle.border),
+        borderRadius: BorderRadius.circular(12),
       ),
-      child: Column(
-        children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Padding(
-              padding: const EdgeInsets.only(left: 4, bottom: 6),
-              child: Text(
-                'Bản thu nháp',
-                style: AppTypography.bodySmall.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ),
-          Row(
-            children: [
-              IconButton.filled(
-                tooltip: isPlaying ? 'Tạm dừng bản thu' : 'Nghe bản thu',
-                style: IconButton.styleFrom(
-                  backgroundColor: playerColor,
-                  minimumSize: const Size(48, 48),
-                ),
-                onPressed: _isSubmitting
-                    ? null
-                    : () => _togglePlayDraft(draft.filePath),
-                icon: Icon(
-                  isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                  color: Colors.white,
-                  size: 27,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isPlaying
-                          ? 'Đang phát bản nháp'
-                          : 'Nghe lại trước khi gửi',
-                      style: AppTypography.bodySmall.copyWith(
-                        color: Colors.white70,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Row(
-                      children: [
-                        Text(
-                          _formatTime(draft.durationSeconds),
-                          style: AppTypography.bodySmall.copyWith(
-                            color: Colors.white,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        const Icon(
-                          Icons.cloud_done_outlined,
-                          size: 15,
-                          color: Color(0xFFB7C7D9),
-                        ),
-                        const Spacer(),
-                        Text(
-                          DateFormat('HH:mm').format(draft.recordedAt),
-                          style: AppTypography.bodySmall.copyWith(
-                            color: const Color(0xFFB7C7D9),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          if (draft.isSilent) ...[
-            const SizedBox(height: 8),
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Bản thu có thể không có tiếng hoặc âm lượng nhỏ.',
-                style: TextStyle(color: Color(0xFFFFD180), fontSize: 12),
-              ),
-            ),
-          ],
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              IconButton(
-                tooltip: 'Xóa bản thu',
-                onPressed: _isSubmitting || _isScoring
-                    ? null
-                    : () => _discardDraft(draft.filePath),
-                icon: const Icon(Icons.delete_outline_rounded),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: SizedBox(
-                  height: 44,
-                  child: ElevatedButton.icon(
-                    onPressed:
-                        _isSubmitting ||
-                            _isScoring ||
-                            _isRecording ||
-                            _isProcessingAction ||
-                            !canSubmit
-                        ? null
-                        : () => _submitRecording(draft),
-                    icon: _isSubmitting
-                        ? const SizedBox(
-                            width: 17,
-                            height: 17,
-                            child: HarmoniaNeumeSpinner(
-                              size: 20,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.send_rounded, size: 18),
-                    label: Text(
-                      _isSubmitting
-                          ? 'Đang gửi bản thu...'
-                          : hasPreviousSubmission
-                          ? 'Thay bản đã nộp bằng bản này'
-                          : 'Nộp bản thu này cho Ca trưởng',
-                      textAlign: TextAlign.center,
-                    ),
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            Row(
+              spacing: 8,
+              children: [
+                IconButton.filled(
+                  tooltip: playing ? 'Tạm dừng bản thu' : 'Nghe bản thu',
+                  onPressed: locked
+                      ? null
+                      : () => _togglePlayDraft(draft.filePath),
+                  icon: Icon(
+                    playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                   ),
                 ),
-              ),
-            ],
-          ),
-          Center(
-            child: TextButton.icon(
-              onPressed: _isSubmitting || _isRecording || _isProcessingAction
-                  ? null
-                  : () => _scoreDraft(draft),
-              icon: isScoringDraft
-                  ? const SizedBox.square(
-                      dimension: 16,
-                      child: HarmoniaNeumeSpinner(size: 20),
-                    )
-                  : const Icon(Icons.graphic_eq),
-              label: Text(
-                isScoringDraft ? 'Đang chấm thử…' : 'Tự chấm thử bằng MIDI',
-              ),
-              style: TextButton.styleFrom(foregroundColor: Colors.white),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Bản thu ${draft.number}',
+                        style: AppTypography.labelLarge,
+                      ),
+                      Text(
+                        '${DateFormat('dd/MM HH:mm').format(draft.recordedAt)} · '
+                        '${_formatTime(draft.durationSeconds)}',
+                        style: AppTypography.bodySmall.copyWith(
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (playing)
+                  Text(
+                    'Đang nghe',
+                    style: AppTypography.labelSmall.copyWith(
+                      color: MemberChoirStyle.wine,
+                    ),
+                  ),
+                PopupMenuButton<String>(
+                  tooltip: 'Tùy chọn bản thu',
+                  enabled: !locked,
+                  onSelected: (_) => _discardDraft(draft.filePath),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'delete', child: Text('Xóa bản thu')),
+                  ],
+                ),
+              ],
             ),
-          ),
-          if (hasPreviousSubmission && canSubmit) ...[
-            const SizedBox(height: 6),
-            Text(
-              'Bản này sẽ trở thành lần nộp mới nhất trước hạn.',
-              style: AppTypography.bodySmall.copyWith(color: Colors.white70),
-              textAlign: TextAlign.center,
+            if (draft.sourceName case final name?)
+              Text(
+                name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.bodySmall.copyWith(color: AppColors.muted),
+              ),
+            if (draft.levels.isNotEmpty || selected)
+              StreamBuilder<Duration>(
+                stream: selected ? _audioPlayer.onPositionChanged : null,
+                builder: (_, position) {
+                  final elapsed = selected
+                      ? (position.data?.inSeconds ?? 0).clamp(
+                          0,
+                          draft.durationSeconds,
+                        )
+                      : 0;
+                  return Row(
+                    spacing: 8,
+                    children: [
+                      Expanded(
+                        child: draft.levels.isEmpty
+                            ? LinearProgressIndicator(
+                                value: elapsed / draft.durationSeconds,
+                              )
+                            : CustomPaint(
+                                size: const Size.fromHeight(22),
+                                painter: _RecordingLevelPainter(
+                                  draft.levels,
+                                  progress: elapsed / draft.durationSeconds,
+                                ),
+                              ),
+                      ),
+                      Text(
+                        '${_formatTime(elapsed)} / ${_formatTime(draft.durationSeconds)}',
+                        style: AppTypography.labelSmall,
+                      ),
+                    ],
+                  );
+                },
+              ),
+            if (draft.isSilent)
+              Text(
+                'Bản thu có thể không có tiếng hoặc âm lượng nhỏ.',
+                style: AppTypography.bodySmall.copyWith(
+                  color: AppColors.statusWarning,
+                ),
+              ),
+            LayoutBuilder(
+              builder: (_, constraints) {
+                const buttonPadding = EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                );
+                final buttonShape = RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                );
+                final testButton = assignment.kind == PracticeKind.other
+                    ? null
+                    : OutlinedButton(
+                        onPressed: locked
+                            ? null
+                            : () => _scoreDraft(draft.filePath),
+                        style: OutlinedButton.styleFrom(
+                          padding: buttonPadding,
+                          shape: buttonShape,
+                        ),
+                        child: Text(
+                          scoring ? 'Đang chấm thử…' : 'Chấm thử bằng MIDI',
+                          textAlign: TextAlign.center,
+                        ),
+                      );
+                final submitButton = ElevatedButton(
+                  onPressed: locked || !canSubmit
+                      ? null
+                      : () => _confirmSubmission(draft, assignment),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: MemberChoirStyle.accent,
+                    foregroundColor: theme.colorScheme.onPrimary,
+                    padding: buttonPadding,
+                    shape: buttonShape,
+                  ),
+                  child: Text(
+                    replaces ? 'Nộp bản mới' : 'Nộp bản thu này',
+                    textAlign: TextAlign.center,
+                  ),
+                );
+                if (testButton == null) return submitButton;
+                if (constraints.maxWidth < 280 ||
+                    MediaQuery.textScalerOf(context).scale(14) > 18) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 8,
+                    children: [testButton, submitButton],
+                  );
+                }
+                return IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 8,
+                    children: [
+                      Expanded(child: testButton),
+                      Expanded(child: submitButton),
+                    ],
+                  ),
+                );
+              },
             ),
           ],
-        ],
+        ),
       ),
     );
   }
@@ -920,22 +1381,16 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
               blockPlayback: _isSubmitting || _isPlayingDraft || _isScoring,
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-            child: Text(
-              _isRecording
-                  ? 'Đang thu âm • ${_formatTime(_recordingSeconds)}'
-                  : submissionLock ??
-                        'Chạm micro để hát theo nốt sáng. Thu ít nhất $_minRecordingSeconds giây.',
-              textAlign: TextAlign.center,
-              style: AppTypography.bodySmall,
-            ),
-          ),
-          if (!_isRecording && _recordingDrafts.isNotEmpty)
-            TextButton.icon(
-              onPressed: () => _reveal(_draftsKey),
-              icon: const Icon(Icons.graphic_eq_rounded),
-              label: const Text('Xem bản thu'),
+          if (_isRecording || submissionLock != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: Text(
+                _isRecording
+                    ? 'Đang thu âm • ${_formatTime(_recordingSeconds)}'
+                    : submissionLock!,
+                textAlign: TextAlign.center,
+                style: AppTypography.bodySmall,
+              ),
             ),
           if (micWarning)
             const Padding(
@@ -1045,10 +1500,12 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
               loadedAssignment == null;
           final canSubmit =
               assignment.canSubmit == true && !permissionUnavailable;
-          final scoreId = assignment.materials
-              .where((item) => item.type == MaterialType.interactiveScore)
-              .firstOrNull
-              ?.id;
+          final scoreId =
+              assignment.passage?.referenceMaterialId ??
+              assignment.materials
+                  .where((item) => item.type == MaterialType.interactiveScore)
+                  .firstOrNull
+                  ?.id;
           final submissionLock = canSubmit
               ? null
               : _submissionPermissionMessage(
@@ -1074,7 +1531,7 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
                       // Header Card
                       Card(
                         child: Padding(
-                          padding: const EdgeInsets.all(20),
+                          padding: const EdgeInsets.all(14),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -1200,12 +1657,29 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
                                   ),
                                 ],
                               ),
+                              if (assignment.passage case final passage?) ...[
+                                const SizedBox(height: 8),
+                                Row(
+                                  spacing: 6,
+                                  children: [
+                                    const Icon(
+                                      Icons.music_note_rounded,
+                                      color: MemberChoirStyle.wine,
+                                      size: 16,
+                                    ),
+                                    Expanded(
+                                      child: Text(
+                                        'Đoạn tập · ${passage.label}',
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ],
                           ),
                         ),
                       ),
-                      const SizedBox(height: 20),
-
+                      const SizedBox(height: 12),
                       PracticeMaterialsPanel(
                         songId: assignment.songId,
                         attachedMaterials: assignment.materials,
@@ -1349,7 +1823,17 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
                                               width: double.infinity,
                                               child: CustomPaint(
                                                 painter: _RecordingLevelPainter(
-                                                  List.of(_recordingLevels),
+                                                  _recordingLevels
+                                                      .skip(
+                                                        _recordingLevels
+                                                                    .length >
+                                                                40
+                                                            ? _recordingLevels
+                                                                      .length -
+                                                                  40
+                                                            : 0,
+                                                      )
+                                                      .toList(),
                                                 ),
                                               ),
                                             ),
@@ -1427,17 +1911,16 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
                                     ),
                                   ),
                                 ),
-                                Text(
-                                  _isRecording
-                                      ? 'Chạm nút đỏ để dừng thu âm'
-                                      : !canSubmit
-                                      ? 'Thu âm đang tạm khóa'
-                                      : 'Thu ít nhất $_minRecordingSeconds giây, sau đó nghe lại và chọn bản để gửi',
-                                  style: AppTypography.bodySmall.copyWith(
-                                    color: Colors.white70,
+                                if (_isRecording || !canSubmit)
+                                  Text(
+                                    _isRecording
+                                        ? 'Chạm nút đỏ để dừng thu âm'
+                                        : 'Thu âm đang tạm khóa',
+                                    style: AppTypography.bodySmall.copyWith(
+                                      color: Colors.white70,
+                                    ),
+                                    textAlign: TextAlign.center,
                                   ),
-                                  textAlign: TextAlign.center,
-                                ),
                               ],
                             ),
                           ),
@@ -1448,7 +1931,7 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
                         Card(
                           key: _draftsKey,
                           child: Padding(
-                            padding: const EdgeInsets.all(20),
+                            padding: const EdgeInsets.all(12),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -1460,7 +1943,7 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
-                                  'Nghe lại từng bản rồi gửi bản bạn chọn. Bạn có thể thu thêm trước khi nộp.',
+                                  'Nghe lại và chọn bản thu để nộp cho ca trưởng.',
                                   style: AppTypography.bodySmall.copyWith(
                                     color: AppColors.muted,
                                   ),
@@ -1482,13 +1965,14 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
                                     ),
                                   ),
                                 ),
-                                if (assignment.status ==
-                                        PracticeStatus.submitted ||
-                                    assignment.status ==
-                                        PracticeStatus.needsRevision) ...[
+                                if (canSubmit &&
+                                    (assignment.status ==
+                                            PracticeStatus.submitted ||
+                                        assignment.status ==
+                                            PracticeStatus.needsRevision)) ...[
                                   const SizedBox(height: 12),
                                   Text(
-                                    'Gửi bản mới sẽ thay bản hiện tại làm lần nộp mới nhất.',
+                                    'Bản nộp mới sẽ thay bản đã nộp.',
                                     style: AppTypography.bodySmall.copyWith(
                                       color: AppColors.muted,
                                     ),
@@ -1499,6 +1983,26 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
                           ),
                         ),
                         const SizedBox(height: 20),
+                      ],
+
+                      if (canSubmit) ...[
+                        OutlinedButton.icon(
+                          onPressed:
+                              _isRecording ||
+                                  _isSubmitting ||
+                                  _isProcessingAction
+                              ? null
+                              : _importSubmissionDraft,
+                          icon: _isImportingDraft
+                              ? const HarmoniaNeumeSpinner(size: 20)
+                              : const Icon(Icons.upload_file_outlined),
+                          label: Text(
+                            _isImportingDraft
+                                ? 'Đang đọc tệp…'
+                                : 'Chọn tệp để nộp',
+                          ),
+                        ),
+                        const SizedBox(height: 16),
                       ],
 
                       // Submissions History Card
@@ -1755,9 +2259,10 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
 }
 
 class _RecordingLevelPainter extends CustomPainter {
-  const _RecordingLevelPainter(this.levels);
+  const _RecordingLevelPainter(this.levels, {this.progress});
 
   final List<double> levels;
+  final double? progress;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1766,9 +2271,16 @@ class _RecordingLevelPainter extends CustomPainter {
       ..color = MemberChoirStyle.gold
       ..strokeCap = StrokeCap.round
       ..strokeWidth = (step * .36).clamp(1.0, 4.0);
-    final first = 40 - levels.length;
+    final first = progress == null ? 40 - levels.length : 0;
     for (final (index, level) in levels.indexed) {
-      final x = (first + index + .5) * step;
+      final x = progress == null
+          ? (first + index + .5) * step
+          : (index + .5) * size.width / levels.length;
+      if (progress case final played?) {
+        paint.color = (index + .5) / levels.length < played
+            ? MemberChoirStyle.wine
+            : MemberChoirStyle.border;
+      }
       final halfHeight = 1 + level * (size.height / 2 - 2);
       canvas.drawLine(
         Offset(x, size.height / 2 - halfHeight),
@@ -1780,5 +2292,5 @@ class _RecordingLevelPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _RecordingLevelPainter oldDelegate) =>
-      oldDelegate.levels != levels;
+      oldDelegate.levels != levels || oldDelegate.progress != progress;
 }

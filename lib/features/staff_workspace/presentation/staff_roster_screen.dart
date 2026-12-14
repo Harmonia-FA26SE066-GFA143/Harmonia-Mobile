@@ -7,6 +7,7 @@ import '../../../core/errors/app_exceptions.dart';
 import '../../../core/session/session_manager.dart';
 import '../../auth/presentation/auth_notifier.dart';
 import '../../lookups/data/lookups_api_service.dart';
+import '../../lookups/data/lookup_dto.dart';
 import '../../music/data/music_repository.dart';
 import '../data/staff_operations_api.dart';
 import '../data/staff_workspace_repository.dart';
@@ -104,16 +105,43 @@ class _StaffRosterScreenState extends ConsumerState<StaffRosterScreen>
     }
   }
 
+  Future<(List<SkillDto>, Set<String>)> _skillOptions(String? item) async {
+    final lookups = ref.read(lookupsApiServiceProvider);
+    if (item == null) return (await lookups.getSkills(), const <String>{});
+    final (skills, categories) = await (
+      lookups.getSkills(),
+      lookups.getSkillCategories(),
+    ).wait;
+    final instrumentCategories = {
+      for (final category in categories)
+        if (const {
+          'nhạc cụ',
+          'instrument',
+        }.contains(category.name.trim().toLowerCase()))
+          category.id,
+    };
+    return (
+      skills,
+      {
+        for (final skill in skills)
+          if (instrumentCategories.contains(skill.categoryId)) skill.id,
+      },
+    );
+  }
+
   Future<void> _needs(String? item) async {
     List<Choice> skills = [];
     List<PersonnelNeed> current = [];
     if (!await runAction(() async {
-          final (choices, requirements) = await (
-            ref.read(lookupsApiServiceProvider).getSkills(),
+          final ((choices, instruments), requirements) = await (
+            _skillOptions(item),
             _api.needs(_event, item),
           ).wait;
           skills = [
-            for (final skill in choices) (id: skill.id, name: skill.name),
+            for (final skill in choices)
+              if (!instruments.contains(skill.id) ||
+                  requirements.any((need) => need.skillId == skill.id))
+                (id: skill.id, name: skill.name),
           ];
           current = requirements;
         }) ||
@@ -132,7 +160,17 @@ class _StaffRosterScreenState extends ConsumerState<StaffRosterScreen>
   Future<void> _assign(String? item, List<Choice> members) async {
     List<PersonnelNeed> needs = [];
     if (!await runAction(() async {
-          needs = await _api.needs(_event, item);
+          if (item == null) {
+            needs = await _api.needs(_event, item);
+          } else {
+            final ((_, instruments), current) = await (
+              _skillOptions(item),
+              _api.needs(_event, item),
+            ).wait;
+            needs = current
+                .where((need) => !instruments.contains(need.skillId))
+                .toList();
+          }
         }) ||
         !mounted) {
       return;

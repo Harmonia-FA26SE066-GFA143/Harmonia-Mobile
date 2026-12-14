@@ -48,6 +48,13 @@ class ErrorMessages {
     'STAFF_RESOURCE_ID_INVALID':
         'Dữ liệu tham chiếu không hợp lệ. Vui lòng tải lại.',
     'REHEARSAL_TIME_CONFLICT': 'Thời gian này trùng với lịch tập đã có.',
+    'REHEARSAL_CHOIR_TIME_CONFLICT': 'Ca đoàn đã có buổi tập khác vào giờ này.',
+    'PERSONNEL_REQUIREMENT_INSTRUMENT_WHOLE_SERVICE_ONLY':
+        'Chỉ thêm nhu cầu nhạc cụ cho cả buổi lễ.',
+    'ROSTER_ASSIGNMENT_INSTRUMENT_WHOLE_SERVICE_ONLY':
+        'Chỉ phân công nhạc cụ cho cả buổi lễ.',
+    'PRACTICE_SCORING_NOT_APPLICABLE':
+        'Bài này không chấm tự động. Ca trưởng sẽ nghe và nhận xét.',
     'REHEARSAL_HAS_ATTENDANCE': 'Buổi tập đã có điểm danh nên không thể xóa.',
     'ROSTER_ALREADY_FINALIZED': 'Phân công đã được chốt. Hãy tải lại.',
     'ROSTER_NO_PERSONNEL_REQUIREMENT': 'Hãy thiết lập nhu cầu nhân sự trước.',
@@ -60,6 +67,10 @@ class ErrorMessages {
     'PERSONNEL_REQUIREMENT_IN_USE':
         'Hãy gỡ phân công hiện tại trước khi bỏ nhu cầu này.',
     'PRACTICE_REFERENCE_MISSING': 'Bài tập chưa có MIDI mẫu để chấm thử.',
+    'PRACTICE_PASSAGE_INVALID':
+        'Đoạn tập không hợp lệ. Kiểm tra hai ô nhịp và bản nhạc đã chọn.',
+    'PRACTICE_REFERENCE_CHANGED':
+        'Bản nhạc đã được thay. Ca trưởng cần kiểm tra và lưu lại đoạn tập.',
     'PRACTICE_AUDIO_UNREADABLE':
         'Không phân tích được âm thanh. Hãy kiểm tra chất lượng bản thu.',
     'PRACTICE_SUBMISSION_SUPERSEDED':

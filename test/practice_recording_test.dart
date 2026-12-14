@@ -35,7 +35,18 @@ class DraftScoreApi implements StaffOperationsApi {
   Future<AudioScore> scoreDraft(String assignment, String filePath) async {
     calls.add((assignment, filePath));
     if (error case final error?) throw error;
-    return (score: 86, pitch: 90, rhythm: 82, coverage: 94, track: 'Alto');
+    return (
+      score: 86,
+      pitch: 90,
+      chord: null,
+      isInstrument: false,
+      rhythm: 82,
+      coverage: 94,
+      track: 'Alto',
+      matchedTrack: null,
+      comment: null,
+      issues: const <AudioScoreIssue>[],
+    );
   }
 
   @override
@@ -51,6 +62,7 @@ class RecordingRepository extends MockPracticeRepositoryImpl {
   void Function()? onUpload;
   int uploads = 0;
   final List<String> submittedPaths = [];
+  final List<int> submittedDurations = [];
   int detailCalls = 0;
   int assignmentCalls = 0;
 
@@ -85,6 +97,7 @@ class RecordingRepository extends MockPracticeRepositoryImpl {
   }) async {
     uploads++;
     submittedPaths.add(audioPath);
+    submittedDurations.add(durationSeconds);
     onUpload?.call();
     if (uploadError case final error?) throw error;
   }
@@ -138,6 +151,29 @@ class RecordingSession extends SessionManager {
   int epoch = 0;
   @override
   int get sessionEpoch => epoch;
+}
+
+class _AssignmentAudioRepository extends MockMusicRepositoryImpl {
+  static const url = 'https://media.example.test/guide.mp3';
+  final requestedMaterials = <String>[];
+
+  @override
+  Future<music.MusicMaterialDetailDto?> getMyMaterial(
+    String materialId,
+    String songId,
+  ) async {
+    requestedMaterials.add(materialId);
+    return music.MusicMaterialDetailDto(
+      id: materialId,
+      songId: songId,
+      materialType: music.MaterialType.sampleAudio,
+      title: 'Audio ca trưởng',
+      fileName: 'guide.mp3',
+      fileUrl: url,
+      createdAt: '',
+      learningStatus: music.LearningStatus.notStarted,
+    );
+  }
 }
 
 class _PdfMetadataRepository extends MockMusicRepositoryImpl {
@@ -224,11 +260,13 @@ void main() {
   late RecordingSession session;
   late List<String> recordCalls;
   late List<String> playerCalls;
+  late List<String> sourceUrls;
   String? recordingPath;
   Map<dynamic, dynamic>? recordingConfig;
   String? playerId;
   bool failPlayback = false;
   bool failPlayerStop = false;
+  int playerDurationMs = 1000;
   bool permissionGranted = true;
   Completer<Map<int, int>>? permissionPending;
   Completer<void>? playbackPending;
@@ -252,11 +290,13 @@ void main() {
     addTearDown(session.dispose);
     recordCalls = [];
     playerCalls = [];
+    sourceUrls = [];
     recordingPath = null;
     recordingConfig = null;
     playerId = null;
     failPlayback = false;
     failPlayerStop = false;
+    playerDurationMs = 1000;
     permissionGranted = true;
     permissionPending = null;
     playbackPending = null;
@@ -315,6 +355,7 @@ void main() {
         mock('xyz.luan/audioplayers/events/$playerId', (_) async => null);
       }
       if (call.method == 'setSourceUrl') {
+        sourceUrls.add((call.arguments as Map)['url'] as String);
         audioEvent({'event': 'audio.onPrepared', 'value': true});
         if (playbackPending != null) await playbackPending!.future;
         if (failPlayback) {
@@ -330,9 +371,8 @@ void main() {
           message: 'private://audio?token=secret',
         );
       }
-      if (call.method == 'getDuration' || call.method == 'getCurrentPosition') {
-        return 1000;
-      }
+      if (call.method == 'getDuration') return playerDurationMs;
+      if (call.method == 'getCurrentPosition') return 1000;
       return null;
     });
   });
@@ -455,7 +495,16 @@ void main() {
     await start(tester);
     await waitForValidRecording(tester);
     await stop(tester);
-    expect(find.text('Bản thu nháp'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Bản thu \d+$')), findsOneWidget);
+  }
+
+  Future<void> confirmSubmit(WidgetTester tester, Finder action) async {
+    await tester.ensureVisible(action);
+    await tester.tap(action);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Nộp bản thu cho Ca trưởng'), findsOneWidget);
+    await tester.tap(find.text('Nộp bản thu'));
   }
 
   Future<void> close(WidgetTester tester) async {
@@ -471,7 +520,7 @@ void main() {
     await open(tester, draftScoreApi: api);
     await draft(tester);
 
-    final score = find.text('Tự chấm thử bằng MIDI');
+    final score = find.text('Chấm thử bằng MIDI');
     await tester.ensureVisible(score);
     await tester.runAsync(() async {
       await tester.tap(score);
@@ -481,11 +530,14 @@ void main() {
     expect(api.calls.single.$1, 'record-test');
     expect(api.calls.single.$2, endsWith('.wav'));
     expect(find.text('Kết quả chấm thử MIDI'), findsOneWidget);
-    expect(find.text('Điểm tham khảo 86/100'), findsOneWidget);
-    expect(find.text('Cao độ 90/100'), findsOneWidget);
-    expect(find.text('Nhịp 82/100'), findsOneWidget);
-    expect(find.text('Độ phủ 94%'), findsOneWidget);
-    await tester.tap(find.text('Đóng'));
+    expect(find.text('86/100'), findsOneWidget);
+    expect(find.text('90/100'), findsOneWidget);
+    expect(find.text('82/100'), findsOneWidget);
+    expect(find.text('94%'), findsOneWidget);
+    await tester.tap(find.text('Về bài tập'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
     await tester.pumpAndSettle();
 
     api.error = const AppException(
@@ -498,9 +550,105 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(find.text('Bài tập chưa có MIDI mẫu để chấm thử.'), findsOneWidget);
-    expect(find.text('Bản thu nháp'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Bản thu \d+$')), findsOneWidget);
     expect(repository.uploads, 0);
   });
+
+  testWidgets(
+    'scores an imported draft and keeps it available for submission',
+    (tester) async {
+      final api = DraftScoreApi();
+      final file = File('${temp.path}/picked.mp3')..writeAsBytesSync([1, 2, 3]);
+      const channel = 'harmonia/avatar_picker';
+      mock(channel, (call) async {
+        expect(call.method, 'pickStaffFile');
+        expect(call.arguments['extensions'], ['mp3', 'm4a', 'wav']);
+        return {'path': file.path, 'name': 'picked.mp3'};
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(
+          const MethodChannel(channel),
+          null,
+        ),
+      );
+      await open(tester, draftScoreApi: api);
+      playerDurationMs = 12000;
+      expect(find.text('Chọn tệp âm thanh để chấm thử'), findsNothing);
+      final button = find.text('Chọn tệp để nộp');
+      await tester.ensureVisible(button);
+      await tester.runAsync(() async {
+        await tester.tap(button);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('picked.mp3'), findsOneWidget);
+      final score = find.text('Chấm thử bằng MIDI');
+      await tester.ensureVisible(score);
+      await tester.runAsync(() async {
+        await tester.tap(score);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      await tester.pumpAndSettle();
+      expect(api.calls, [('record-test', file.path)]);
+      expect(find.text('Kết quả chấm thử MIDI'), findsOneWidget);
+      expect(repository.uploads, 0);
+      expect(file.existsSync(), isTrue);
+      await tester.tap(find.text('Chấm lại'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pumpAndSettle();
+      expect(api.calls, [
+        ('record-test', file.path),
+        ('record-test', file.path),
+      ]);
+      await tester.tap(find.text('Về bài tập'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pumpAndSettle();
+      expect(file.existsSync(), isTrue);
+      expect(find.text('Nộp bản thu này'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'keeps an imported file as a draft and submits it after confirmation',
+    (tester) async {
+      await open(tester);
+      playerDurationMs = 12000;
+      final file = File('${temp.path}/selected.wav')
+        ..writeAsBytesSync([1, 2, 3]);
+      const channel = 'harmonia/avatar_picker';
+      mock(channel, (call) async {
+        expect(call.method, 'pickStaffFile');
+        return {'path': file.path, 'name': 'Trời Cao.wav'};
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(
+          const MethodChannel(channel),
+          null,
+        ),
+      );
+      final import = find.text('Chọn tệp để nộp');
+      await tester.ensureVisible(import);
+      await tester.runAsync(() async {
+        await tester.tap(import);
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Trời Cao.wav'), findsOneWidget);
+      expect(repository.uploads, 0);
+      await confirmSubmit(tester, find.text('Nộp bản thu này'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pumpAndSettle();
+      expect(repository.submittedPaths, [file.path]);
+      expect(repository.submittedDurations, [12]);
+      expect(recordCalls, isNot(contains('start')));
+    },
+  );
 
   testWidgets('a song with only a score uses its integrated recorder', (
     tester,
@@ -590,10 +738,11 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Bản thu nháp'), findsOneWidget);
-      final submit = find.text('Nộp bản thu này cho Ca trưởng');
+      expect(find.textContaining(RegExp(r'^Bản thu \d+$')), findsOneWidget);
+      expect(find.text('Xem bản thu'), findsNothing);
+      final submit = find.text('Nộp bản thu này');
       expect(submit.hitTestable(), findsOneWidget);
-      await tester.tap(submit);
+      await confirmSubmit(tester, submit);
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
       );
@@ -649,6 +798,7 @@ void main() {
     tester,
   ) async {
     await open(tester);
+    expect(find.textContaining('Thu ít nhất 5 giây'), findsNothing);
     await start(tester);
     expect(recordingPath, endsWith('.wav'));
     expect(recordingConfig?['encoder'], 'wav');
@@ -657,12 +807,43 @@ void main() {
     await stop(tester);
 
     expect(recordCalls, contains('stop'));
-    expect(find.text('Bản thu nháp'), findsNothing);
+    expect(find.textContaining(RegExp(r'^Bản thu \d+$')), findsNothing);
     expect(
       find.text('Bản thu phải dài ít nhất 5 giây. Vui lòng thu âm lại.'),
       findsOneWidget,
     );
     expect(File(recordingPath!).existsSync(), isFalse);
+    expect(repository.uploads, 0);
+    await close(tester);
+  });
+
+  testWidgets('plays the assigned audio only while the microphone records', (
+    tester,
+  ) async {
+    final musicRepository = _AssignmentAudioRepository();
+    await open(
+      tester,
+      songId: 'test-song',
+      musicRepository: musicRepository,
+      materials: const [
+        (
+          id: 'guide',
+          title: 'Audio ca trưởng',
+          type: music.MaterialType.sampleAudio,
+        ),
+      ],
+    );
+    expect(sourceUrls, isEmpty);
+    await start(tester);
+    expect(musicRepository.requestedMaterials, ['guide']);
+    expect(sourceUrls, [_AssignmentAudioRepository.url]);
+    expect(playerCalls, contains('resume'));
+    expect(recordCalls, contains('start'));
+    expect(find.textContaining('Đang phát audio đi kèm'), findsNothing);
+
+    await stop(tester);
+    expect(playerCalls, contains('stop'));
+    expect(recordCalls, contains('stop'));
     expect(repository.uploads, 0);
     await close(tester);
   });
@@ -677,7 +858,7 @@ void main() {
     binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pumpAndSettle();
     expect(recordCalls, contains('stop'));
-    expect(find.text('Bản thu nháp'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Bản thu \d+$')), findsOneWidget);
     binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await close(tester);
   });
@@ -747,9 +928,15 @@ void main() {
     await open(tester, isOverdue: true);
     await draft(tester);
     final callsBeforeSubmit = repository.assignmentCalls;
-    final submit = find.text('Nộp bản thu này cho Ca trưởng');
+    final submit = find.text('Nộp bản thu này');
     await tester.ensureVisible(submit);
     await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(find.text('Nghe lại trước khi gửi'), findsOneWidget);
+    expect(repository.uploads, 0);
+    await tester.tap(find.text('Quay lại'));
+    await tester.pumpAndSettle();
+    await confirmSubmit(tester, submit);
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
     );
@@ -792,16 +979,16 @@ void main() {
       reason: 'PRACTICE_SUBMISSION_ALREADY_PASSED',
       status: PracticeStatus.passed,
     );
-    final submit = find.text('Nộp bản thu này cho Ca trưởng');
+    final submit = find.text('Nộp bản thu này');
     await tester.ensureVisible(submit);
-    await tester.tap(submit);
+    await confirmSubmit(tester, submit);
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
     );
     await tester.pumpAndSettle();
     expect(repository.uploads, 0);
     expect(File(recordingPath!).existsSync(), isTrue);
-    expect(find.text('Bản thu nháp'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Bản thu \d+$')), findsOneWidget);
     expect(
       tester
           .widget<ElevatedButton>(
@@ -827,16 +1014,16 @@ void main() {
     await open(tester);
     await draft(tester);
     repository.assignmentError = const TimeoutException();
-    final submit = find.text('Nộp bản thu này cho Ca trưởng');
+    final submit = find.text('Nộp bản thu này');
     await tester.ensureVisible(submit);
-    await tester.tap(submit);
+    await confirmSubmit(tester, submit);
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
     );
     await tester.pumpAndSettle();
     expect(repository.uploads, 0);
     expect(File(recordingPath!).existsSync(), isTrue);
-    expect(find.text('Bản thu nháp'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Bản thu \d+$')), findsOneWidget);
     expect(find.byTooltip('Tải lại bài tập'), findsNothing);
     await close(tester);
   });
@@ -847,9 +1034,9 @@ void main() {
     await open(tester);
     await draft(tester);
     repository.assignmentPending = Completer<PracticeAssignment?>();
-    final submit = find.text('Nộp bản thu này cho Ca trưởng');
+    final submit = find.text('Nộp bản thu này');
     await tester.ensureVisible(submit);
-    await tester.tap(submit);
+    await confirmSubmit(tester, submit);
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
     );
@@ -876,9 +1063,9 @@ void main() {
       repository.uploadError = const ConflictException(
         code: 'PRACTICE_SUBMISSION_PAST_DUE',
       );
-      final submit = find.text('Nộp bản thu này cho Ca trưởng');
+      final submit = find.text('Nộp bản thu này');
       await tester.ensureVisible(submit);
-      await tester.tap(submit);
+      await confirmSubmit(tester, submit);
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
       );
@@ -886,7 +1073,7 @@ void main() {
       expect(repository.uploads, 1);
       expect(find.text('Bài tập đã quá hạn nộp.'), findsWidgets);
       expect(File(recordingPath!).existsSync(), isTrue);
-      expect(find.text('Bản thu nháp'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^Bản thu \d+$')), findsOneWidget);
       expect(
         tester
             .widget<ElevatedButton>(
@@ -918,18 +1105,18 @@ void main() {
       await open(tester);
       await draft(tester);
       repository.assignmentMissing = true;
-      final submit = find.text('Nộp bản thu này cho Ca trưởng');
+      final submit = find.text('Nộp bản thu này');
       await tester.ensureVisible(submit);
-      await tester.tap(submit);
+      await confirmSubmit(tester, submit);
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
       );
       await tester.pumpAndSettle();
       expect(repository.uploads, 0);
       expect(File(recordingPath!).existsSync(), isTrue);
-      expect(find.text('Bản thu nháp'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^Bản thu \d+$')), findsOneWidget);
       expect(find.byTooltip('Tải lại bài tập'), findsNothing);
-      expect(find.byTooltip('Xóa bản thu'), findsOneWidget);
+      expect(find.byTooltip('Tùy chọn bản thu'), findsOneWidget);
       final play = find.widgetWithIcon(IconButton, Icons.play_arrow_rounded);
       await tester.ensureVisible(play);
       await tester.tap(play);
@@ -963,7 +1150,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(recordCalls, contains('stop'));
-    expect(find.text('Bản thu nháp'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Bản thu \d+$')), findsOneWidget);
     await close(tester);
   });
 
@@ -985,7 +1172,7 @@ void main() {
       find.text('Không thể nghe lại bản thu. Bản nháp vẫn được giữ lại.'),
       findsOneWidget,
     );
-    expect(find.text('Bản thu nháp'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Bản thu \d+$')), findsOneWidget);
     expect(find.textContaining('private://'), findsNothing);
     await close(tester);
   });
@@ -996,8 +1183,8 @@ void main() {
     await tester.pumpAndSettle();
     await draft(tester);
     expect(tester.takeException(), isNull);
-    expect(find.byTooltip('Xóa bản thu'), findsOneWidget);
-    expect(find.text('Nộp bản thu này cho Ca trưởng'), findsOneWidget);
+    expect(find.byTooltip('Tùy chọn bản thu'), findsOneWidget);
+    expect(find.text('Nộp bản thu này'), findsOneWidget);
     repository.assignment = recordingAssignment(
       canSubmit: false,
       reason: 'PRACTICE_SUBMISSION_PAST_DUE',
@@ -1006,7 +1193,7 @@ void main() {
         .invalidate(practiceDetailProvider('record-test'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(find.byTooltip('Xóa bản thu'), findsOneWidget);
+    expect(find.byTooltip('Tùy chọn bản thu'), findsOneWidget);
     await close(tester);
   });
 
@@ -1038,18 +1225,18 @@ void main() {
     );
     await open(tester);
     await draft(tester);
-    final submit = find.text('Nộp bản thu này cho Ca trưởng');
+    final submit = find.text('Nộp bản thu này');
     await tester.ensureVisible(submit);
-    await tester.tap(submit);
+    await confirmSubmit(tester, submit);
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
     );
     await tester.pumpAndSettle();
     expect(repository.uploads, 1);
     expect(File(recordingPath!).existsSync(), isTrue);
-    expect(find.text('Bản thu nháp'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Bản thu \d+$')), findsOneWidget);
     expect(find.text('Đã nộp bản thu thành công!'), findsNothing);
-    await tester.tap(submit);
+    await confirmSubmit(tester, submit);
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
     );
@@ -1070,10 +1257,10 @@ void main() {
     await stop(tester);
     final secondPath = recordingPath!;
 
-    expect(find.text('Bản thu nháp'), findsNWidgets(2));
-    final submitButtons = find.text('Nộp bản thu này cho Ca trưởng');
+    expect(find.textContaining(RegExp(r'^Bản thu \d+$')), findsNWidgets(2));
+    final submitButtons = find.text('Nộp bản thu này');
     await tester.ensureVisible(submitButtons.last);
-    await tester.tap(submitButtons.first);
+    await confirmSubmit(tester, submitButtons.first);
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
     );
@@ -1081,7 +1268,7 @@ void main() {
 
     expect(repository.uploads, 1);
     expect(repository.submittedPaths, [secondPath]);
-    expect(find.text('Bản thu nháp'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Bản thu \d+$')), findsOneWidget);
     expect(File(firstPath).existsSync(), isTrue);
     expect(File(secondPath).existsSync(), isFalse);
     await close(tester);
@@ -1093,10 +1280,19 @@ void main() {
     await open(tester, assignmentStatus: PracticeStatus.submitted);
     await draft(tester);
 
-    expect(find.text('Thay bản đã nộp bằng bản này'), findsOneWidget);
+    final submit = find.widgetWithText(ElevatedButton, 'Nộp bản mới');
+    final score = find.widgetWithText(OutlinedButton, 'Chấm thử bằng MIDI');
+    expect(submit, findsOneWidget);
+    expect(find.text('Bản nộp mới sẽ thay bản đã nộp.'), findsOneWidget);
+    expect(tester.getRect(score).top, tester.getRect(submit).top);
+    expect(tester.getSize(score), tester.getSize(submit));
+
+    await tester.binding.setSurfaceSize(const Size(320, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpAndSettle();
     expect(
-      find.text('Bản này sẽ trở thành lần nộp mới nhất trước hạn.'),
-      findsOneWidget,
+      tester.getRect(score).bottom,
+      lessThanOrEqualTo(tester.getRect(submit).top),
     );
     await close(tester);
   });
@@ -1111,7 +1307,7 @@ void main() {
     expect(find.text('Bỏ các bản thu nháp?'), findsOneWidget);
     await tester.tap(find.text('Ở lại'));
     await tester.pumpAndSettle();
-    expect(find.text('Bản thu nháp'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Bản thu \d+$')), findsOneWidget);
     expect(File(recordingPath!).existsSync(), isTrue);
     await tester.runAsync(() => binding.handlePopRoute());
     await tester.pumpAndSettle();
@@ -1143,16 +1339,16 @@ void main() {
       findsOneWidget,
     );
     failPlayerStop = true;
-    final submit = find.text('Nộp bản thu này cho Ca trưởng');
+    final submit = find.text('Nộp bản thu này');
     await tester.ensureVisible(submit);
-    await tester.tap(submit);
+    await confirmSubmit(tester, submit);
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
     );
     await tester.pump(const Duration(milliseconds: 100));
     expect(tester.takeException(), isNull);
     expect(find.text('Đang gửi bản thu...'), findsNothing);
-    expect(find.text('Bản thu nháp'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Bản thu \d+$')), findsOneWidget);
     expect(repository.uploads, 0);
     await close(tester);
   });

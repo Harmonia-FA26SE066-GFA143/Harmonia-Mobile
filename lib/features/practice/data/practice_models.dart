@@ -2,6 +2,47 @@ import '../../music/data/music_dto.dart' show MaterialType;
 
 typedef PracticeMaterial = ({String id, String title, MaterialType type});
 
+typedef PracticePassage = ({
+  int fromMeasure,
+  int toMeasure,
+  String referenceMaterialId,
+});
+
+PracticePassage? practicePassageFromJson(Map<String, dynamic> json) {
+  final from = json['fromMeasure'];
+  final to = json['toMeasure'];
+  final reference = json['referenceMaterialId'];
+  if (from is! int ||
+      to is! int ||
+      from < 1 ||
+      to < from ||
+      reference is! String ||
+      reference.isEmpty) {
+    return null;
+  }
+  return (fromMeasure: from, toMeasure: to, referenceMaterialId: reference);
+}
+
+extension PracticePassageLabel on PracticePassage {
+  String get label => fromMeasure == toMeasure
+      ? 'Ô nhịp $fromMeasure'
+      : 'Ô nhịp $fromMeasure–$toMeasure';
+}
+
+enum PracticeKind {
+  any('Any', 'Không chỉ định'),
+  vocal('Vocal', 'Giọng hát'),
+  instrument('Instrument', 'Nhạc cụ'),
+  other('Other', 'Khác');
+
+  const PracticeKind(this.wireName, this.label);
+  final String wireName;
+  final String label;
+
+  static PracticeKind fromWire(Object? value) =>
+      values.firstWhere((kind) => kind.wireName == value, orElse: () => any);
+}
+
 enum PracticeStatus {
   pending('Chưa nộp'),
   submitted('Đang chờ duyệt'),
@@ -18,6 +59,8 @@ class PracticeAssignment {
   final String songTitle;
   final String? songId;
   final List<PracticeMaterial> materials;
+  final PracticeKind kind;
+  final PracticePassage? passage;
   final String instruction;
   final DateTime dueDate;
   final String vocalPart;
@@ -37,6 +80,8 @@ class PracticeAssignment {
     required this.songTitle,
     this.songId,
     this.materials = const [],
+    this.kind = PracticeKind.any,
+    this.passage,
     required this.instruction,
     required this.dueDate,
     required this.vocalPart,
@@ -64,6 +109,8 @@ class PracticeAssignment {
       songTitle: songTitle,
       songId: songId,
       materials: materials,
+      kind: kind,
+      passage: passage,
       instruction: instruction,
       dueDate: dueDate,
       vocalPart: vocalPart,
