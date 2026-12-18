@@ -46,6 +46,7 @@ class CalendarRepositoryImpl implements CalendarRepository {
 
   @override
   Future<List<LiturgicalEvent>> getEvents() async {
+    final epoch = apiService.sessionEpoch;
     final results = await Future.wait<Object>([
       apiService.getUpcomingEvents(),
       apiService.getMyParticipations(),
@@ -60,6 +61,34 @@ class CalendarRepositoryImpl implements CalendarRepository {
       for (final item in results[2] as List<MyAssignedEvent>)
         item.eventId: item.assignments,
     };
+    if (apiService.sessionEpoch != epoch) throw const UnauthorizedException();
+    if (apiService.isChoirMember) {
+      final missingIds = rawList
+          .map((event) => event['id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty && assignments[id]?.isNotEmpty != true)
+          .toSet()
+          .toList();
+      // The upcoming assignment endpoint omits reopened rosters, but event
+      // details still include active assignments that were already notified.
+      // Reconcile missing rows using the same endpoint as the detail screen.
+      const batchSize = 4;
+      for (var i = 0; i < missingIds.length; i += batchSize) {
+        if (apiService.sessionEpoch != epoch) {
+          throw const UnauthorizedException();
+        }
+        await Future.wait(
+          missingIds.skip(i).take(batchSize).map((id) async {
+            try {
+              final detail = await apiService.getEventDetail(id);
+              assignments[id] = detail.assignments;
+            } on NotFoundException {
+              // The event may have become unavailable since the list loaded.
+            }
+          }),
+        );
+      }
+      if (apiService.sessionEpoch != epoch) throw const UnauthorizedException();
+    }
     return rawList.map((map) {
       final id = map['id']?.toString() ?? '';
       final title = map['title']?.toString() ?? 'Thánh lễ';

@@ -25,6 +25,7 @@ class MemberScheduleAdapter implements HttpClientAdapter {
   bool allowResponse = false;
   String? note;
   bool noInvitations = false;
+  bool noUpcomingAssignments = false;
   int putStatusCode = 200;
   String detailId = id;
   bool emptyDetailAssignments = false;
@@ -80,23 +81,26 @@ class MemberScheduleAdapter implements HttpClientAdapter {
                         : 'EVENT_PARTICIPATION_CHANGE_CLOSED',
                   },
                 ],
-        '/api/schedule/assignments' => [
-          {
-            'eventId': id,
-            'eventDate': '2026-10-20',
-            'time': '18:00:00',
-            'title': 'Test event',
-            'locationName': 'Test place',
-            'assignments': [
-              {
-                'skillId': 'skill-a',
-                'skillName': 'Alto',
-                'songListItemId': null,
-                'songTitle': null,
-              },
-            ],
-          },
-        ],
+        '/api/schedule/assignments' =>
+          noUpcomingAssignments
+              ? []
+              : [
+                  {
+                    'eventId': id,
+                    'eventDate': '2026-10-20',
+                    'time': '18:00:00',
+                    'title': 'Test event',
+                    'locationName': 'Test place',
+                    'assignments': [
+                      {
+                        'skillId': 'skill-a',
+                        'skillName': 'Alto',
+                        'songListItemId': null,
+                        'songTitle': null,
+                      },
+                    ],
+                  },
+                ],
         '/api/schedule/events/$id' =>
           eventDetailJson(detailId)..addAll(
             emptyDetailAssignments
@@ -171,6 +175,23 @@ void main() {
       expect(
         adapter.requests.any((r) => r.path == '/api/schedule/assignments'),
         isTrue,
+      );
+    },
+  );
+  test(
+    'upcoming events include notified assignments from event details',
+    () async {
+      await testSession.markAuthenticated(role: 'ChoirMember');
+      adapter.noUpcomingAssignments = true;
+      final events = await repo.getEvents();
+      final detail = await repo.getEventDetail(id);
+      expect(events.single.assignedVocalPart, detail.event.assignedVocalPart);
+      expect(events.single.assignedVocalPart, isNotEmpty);
+      expect(
+        adapter.requests.where(
+          (request) => request.path == '/api/schedule/events/$id',
+        ),
+        hasLength(2),
       );
     },
   );
