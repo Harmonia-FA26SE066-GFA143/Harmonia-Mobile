@@ -77,10 +77,10 @@ class PracticeApiService {
           message: 'Định dạng tệp không được hỗ trợ. Chỉ chấp nhận .mp3, .m4a hoặc .wav.',
         );
       }
-      if (fileSize > 20 * 1024 * 1024) {
+      if (fileSize > PracticeAudioFormat.maxRecordingBytes) {
         throw AppException(
           code: 'PRACTICE_FILE_TOO_LARGE',
-          message: 'Dung lượng tệp bản thu vượt quá giới hạn 20 MB.',
+          message: 'Dung lượng tệp bản thu vượt quá giới hạn 100 MB.',
         );
       }
       if (durationSeconds < 1 || durationSeconds > 3600) {
@@ -97,7 +97,10 @@ class PracticeApiService {
       await _client.dio.post(
         ApiEndpoints.practiceAssignmentSubmissions(assignmentId),
         data: formData,
-        options: Options(extra: {'expectedSessionEpoch': epoch}),
+        options: Options(
+          receiveTimeout: const Duration(minutes: 5),
+          extra: {'expectedSessionEpoch': epoch},
+        ),
       );
     } on DioException catch (e) {
       throw ApiClient.parseDioException(e);

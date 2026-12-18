@@ -44,7 +44,9 @@ class DraftScoreApi implements StaffOperationsApi {
       coverage: 94,
       track: 'Alto',
       matchedTrack: null,
+      isTrackVoicePartUnknown: false,
       comment: null,
+      commentError: null,
       issues: const <AudioScoreIssue>[],
     );
   }
@@ -520,7 +522,7 @@ void main() {
     await open(tester, draftScoreApi: api);
     await draft(tester);
 
-    final score = find.text('Chấm thử bằng MIDI');
+    final score = find.text('Chấm thử');
     await tester.ensureVisible(score);
     await tester.runAsync(() async {
       await tester.tap(score);
@@ -531,9 +533,9 @@ void main() {
     expect(api.calls.single.$2, endsWith('.wav'));
     expect(find.text('Kết quả chấm thử MIDI'), findsOneWidget);
     expect(find.text('86/100'), findsOneWidget);
-    expect(find.text('90/100'), findsOneWidget);
-    expect(find.text('82/100'), findsOneWidget);
-    expect(find.text('94%'), findsOneWidget);
+    expect(find.text('Cao độ 90/100'), findsOneWidget);
+    expect(find.text('Nhịp 82/100'), findsOneWidget);
+    expect(find.text('Hát được 94% giai điệu'), findsOneWidget);
     await tester.tap(find.text('Về bài tập'));
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 100)),
@@ -558,11 +560,15 @@ void main() {
     'scores an imported draft and keeps it available for submission',
     (tester) async {
       final api = DraftScoreApi();
-      final file = File('${temp.path}/picked.mp3')..writeAsBytesSync([1, 2, 3]);
+      final file = File('${temp.path}/picked.mp3');
+      final handle = file.openSync(mode: FileMode.write);
+      handle.truncateSync(100 * 1024 * 1024);
+      handle.closeSync();
       const channel = 'harmonia/avatar_picker';
       mock(channel, (call) async {
         expect(call.method, 'pickStaffFile');
         expect(call.arguments['extensions'], ['mp3', 'm4a', 'wav']);
+        expect(call.arguments['practiceRecording'], isTrue);
         return {'path': file.path, 'name': 'picked.mp3'};
       });
       addTearDown(
@@ -582,7 +588,7 @@ void main() {
       });
       await tester.pumpAndSettle();
       expect(find.text('picked.mp3'), findsOneWidget);
-      final score = find.text('Chấm thử bằng MIDI');
+      final score = find.text('Chấm thử');
       await tester.ensureVisible(score);
       await tester.runAsync(() async {
         await tester.tap(score);
@@ -617,8 +623,10 @@ void main() {
     (tester) async {
       await open(tester);
       playerDurationMs = 12000;
-      final file = File('${temp.path}/selected.wav')
-        ..writeAsBytesSync([1, 2, 3]);
+      final file = File('${temp.path}/selected.wav');
+      final handle = file.openSync(mode: FileMode.write);
+      handle.truncateSync(25 * 1024 * 1024);
+      handle.closeSync();
       const channel = 'harmonia/avatar_picker';
       mock(channel, (call) async {
         expect(call.method, 'pickStaffFile');
@@ -1281,7 +1289,7 @@ void main() {
     await draft(tester);
 
     final submit = find.widgetWithText(ElevatedButton, 'Nộp bản mới');
-    final score = find.widgetWithText(OutlinedButton, 'Chấm thử bằng MIDI');
+    final score = find.widgetWithText(OutlinedButton, 'Chấm thử');
     expect(submit, findsOneWidget);
     expect(find.text('Bản nộp mới sẽ thay bản đã nộp.'), findsOneWidget);
     expect(tester.getRect(score).top, tester.getRect(submit).top);

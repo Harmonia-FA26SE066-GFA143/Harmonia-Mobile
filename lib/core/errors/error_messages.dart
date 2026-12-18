@@ -156,7 +156,7 @@ class ErrorMessages {
     'PRACTICE_FILE_INVALID':
         'Tệp bản thu không hợp lệ. Chỉ nhận MP3, M4A hoặc WAV.',
     'PRACTICE_FILE_TOO_LARGE':
-        'Dung lượng tệp bản thu vượt quá giới hạn 20 MB.',
+        'Dung lượng tệp bản thu vượt quá giới hạn 100 MB.',
     'PRACTICE_DURATION_INVALID':
         'Thời lượng bản thu phải từ 1 giây đến 60 phút.',
     'PRACTICE_ASSIGNMENT_NOT_FOUND': 'Không tìm thấy bài tập.',
@@ -315,7 +315,7 @@ class ErrorMessages {
         'Bản thu vừa được nộp từ thao tác khác, vui lòng tải lại.',
     'PRACTICE_AUDIO_REQUIRED': 'Vui lòng chọn tệp ghi âm.',
     'PRACTICE_AUDIO_TYPE_NOT_ALLOWED': 'Chỉ chấp nhận tệp MP3, M4A hoặc WAV.',
-    'PRACTICE_AUDIO_TOO_LARGE': 'Tệp ghi âm vượt quá dung lượng cho phép.',
+    'PRACTICE_AUDIO_TOO_LARGE': 'Tệp ghi âm vượt quá giới hạn 100 MB.',
     'DIRECTOR_NOTE_TARGET_REQUIRED':
         'Phải chọn ngày hoặc sự kiện để gửi ghi chú.',
     'DIRECTOR_NOTE_NOT_FOUND': 'Không tìm thấy ghi chú.',
@@ -354,7 +354,7 @@ class ErrorMessages {
         'Ghi chú phản hồi không được vượt quá 300 ký tự.',
     'PLATFORM_NOT_SUPPORTED': 'Thiết bị này chưa hỗ trợ đăng nhập bằng Google.',
     'PRACTICE_DRAFT_INVALID':
-        'Hãy chọn bản thu MP3, M4A hoặc WAV hợp lệ, tối đa 20 MB.',
+        'Hãy chọn bản thu MP3, M4A hoặc WAV hợp lệ, tối đa 100 MB.',
     'SESSION_CHANGED': 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.',
   };
 

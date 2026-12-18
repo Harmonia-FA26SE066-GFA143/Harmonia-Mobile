@@ -8,8 +8,7 @@ import '../../../app/theme/app_typography.dart';
 import '../../../app/widgets/app_page_header.dart';
 import '../../../app/widgets/member_choir_visuals.dart';
 import '../../staff_workspace/data/staff_operations_api.dart';
-import '../../staff_workspace/presentation/staff_practice_screen.dart'
-    show practiceScoreIssueLabel;
+import 'practice_score_result.dart';
 import '../data/practice_models.dart';
 
 class PracticeTrialResultScreen extends StatefulWidget {
@@ -107,12 +106,6 @@ class _PracticeTrialResultScreenState extends State<PracticeTrialResultScreen>
     }
   }
 
-  String _time(double seconds) {
-    final whole = seconds.floor();
-    return '${(whole ~/ 60).toString().padLeft(2, '0')}:'
-        '${(whole % 60).toString().padLeft(2, '0')}';
-  }
-
   Widget _panel(Widget child) => Card(
     margin: EdgeInsets.zero,
     child: Padding(padding: const EdgeInsets.all(16), child: child),
@@ -121,19 +114,7 @@ class _PracticeTrialResultScreenState extends State<PracticeTrialResultScreen>
   @override
   Widget build(BuildContext context) {
     final score = widget.score;
-    final issues = score.issues
-        .where(
-          (issue) =>
-              practiceScoreIssueLabel(issue.kind) != null &&
-              issue.start.isFinite &&
-              issue.end.isFinite &&
-              issue.start >= 0 &&
-              issue.end > issue.start,
-        )
-        .take(2);
     final passage = widget.assignment.passage;
-    final wine = MemberChoirStyle.wine;
-    final ratio = score.score.clamp(0, 100) / 100;
     return Theme(
       data: MemberChoirStyle.theme(context),
       child: Scaffold(
@@ -163,113 +144,12 @@ class _PracticeTrialResultScreenState extends State<PracticeTrialResultScreen>
             ),
             const SizedBox(height: 16),
             _panel(
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 12,
-                children: [
-                  Row(
-                    spacing: 16,
-                    children: [
-                      SizedBox.square(
-                        dimension: 54,
-                        child: CircularProgressIndicator(
-                          value: ratio,
-                          color: wine,
-                          backgroundColor: MemberChoirStyle.border,
-                          strokeWidth: 6,
-                        ),
-                      ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${score.score}/100',
-                              style: AppTypography.headlineSmall.copyWith(
-                                color: wine,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const Text('Điểm tham khảo'),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  LinearProgressIndicator(
-                    value: ratio,
-                    minHeight: 6,
-                    color: wine,
-                    backgroundColor: MemberChoirStyle.border,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ],
+              PracticeScoreResult(
+                score: score,
+                playingIssue: _playing,
+                onPreview: _busy ? null : _preview,
               ),
             ),
-            const SizedBox(height: 14),
-            _panel(
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 12,
-                children: [
-                  Text('Chi tiết các chỉ số', style: AppTypography.titleMedium),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 6,
-                    children: [
-                      if (score.isInstrument && score.chord != null)
-                        _metric('Hợp âm', '${score.chord}/100'),
-                      if (!score.isInstrument && score.pitch != null)
-                        _metric('Cao độ', '${score.pitch}/100'),
-                      _metric('Nhịp', '${score.rhythm}/100'),
-                      _metric('Độ phủ', '${score.coverage}%'),
-                    ],
-                  ),
-                  if (!score.isInstrument && score.track?.isNotEmpty == true)
-                    Text('Bè được chấm: ${score.track}'),
-                  if (!score.isInstrument &&
-                      score.matchedTrack?.isNotEmpty == true &&
-                      score.track?.isNotEmpty == true)
-                    Text(
-                      'Có vẻ bạn đang hát theo bè ${score.matchedTrack} thay vì bè ${score.track}.',
-                    ),
-                ],
-              ),
-            ),
-            if (issues.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              _panel(
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Đoạn cần luyện lại',
-                      style: AppTypography.titleMedium,
-                    ),
-                    for (final issue in issues)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(
-                          _playing == issue
-                              ? Icons.stop_rounded
-                              : Icons.play_arrow_rounded,
-                          color: wine,
-                        ),
-                        title: Text(
-                          '${_time(issue.start)} – ${_time(issue.end)}',
-                        ),
-                        subtitle: Text(practiceScoreIssueLabel(issue.kind)!),
-                        onTap: _busy ? null : () => _preview(issue),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-            if (score.comment?.trim() case final comment?
-                when comment.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              _panel(Text(comment)),
-            ],
           ],
         ),
         bottomNavigationBar: SafeArea(
@@ -306,30 +186,4 @@ class _PracticeTrialResultScreenState extends State<PracticeTrialResultScreen>
       ),
     );
   }
-
-  Widget _metric(String label, String value) => Expanded(
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: MemberChoirStyle.paper,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 4,
-          children: [
-            Text(label, style: AppTypography.labelSmall),
-            Text(
-              value,
-              style: AppTypography.labelLarge.copyWith(
-                color: MemberChoirStyle.wine,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
 }

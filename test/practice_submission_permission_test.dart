@@ -137,6 +137,40 @@ void main() {
         throwsA(isA<AppException>()),
       );
       expect(adapter.requests, hasLength(6));
+      final large = File('${temp.path}/large.wav');
+      final handle = await large.open(mode: FileMode.write);
+      await handle.truncate(100 * 1024 * 1024);
+      await handle.close();
+      await practice.submitRecording(
+        assignmentId: 'fixture',
+        filePath: large.path,
+        durationSeconds: 300,
+      );
+      await staff.scoreDraft('fixture', large.path);
+      expect(adapter.requests, hasLength(8));
+      for (final request in adapter.requests.reversed.take(2)) {
+        expect(
+          (request.data as FormData).files.single.value.length,
+          100 * 1024 * 1024,
+        );
+        expect(request.receiveTimeout, const Duration(minutes: 5));
+      }
+      final oversized = await large.open(mode: FileMode.append);
+      await oversized.truncate(100 * 1024 * 1024 + 1);
+      await oversized.close();
+      await expectLater(
+        practice.submitRecording(
+          assignmentId: 'fixture',
+          filePath: large.path,
+          durationSeconds: 300,
+        ),
+        throwsA(isA<AppException>()),
+      );
+      await expectLater(
+        staff.scoreDraft('fixture', large.path),
+        throwsA(isA<AppException>()),
+      );
+      expect(adapter.requests, hasLength(8));
     },
   );
 

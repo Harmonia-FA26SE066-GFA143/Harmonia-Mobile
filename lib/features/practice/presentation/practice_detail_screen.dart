@@ -66,7 +66,7 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
     with WidgetsBindingObserver {
   static const _minRecordingSeconds = 5;
   static const _audioExtensions = ['mp3', 'm4a', 'wav'];
-  static const _maxAudioBytes = 20 * 1024 * 1024;
+  static const _maxAudioBytes = PracticeAudioFormat.maxRecordingBytes;
   static const _shortRecordingMessage =
       'Bản thu phải dài ít nhất $_minRecordingSeconds giây. Vui lòng thu âm lại.';
 
@@ -616,7 +616,7 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
           PracticeAudioFormat.fromFile(file) == null) {
         throw const AppException(
           code: 'PRACTICE_DRAFT_INVALID',
-          message: 'Hãy chọn bản thu MP3, M4A hoặc WAV hợp lệ, tối đa 20 MB.',
+          message: 'Hãy chọn bản thu MP3, M4A hoặc WAV hợp lệ, tối đa 100 MB.',
         );
       }
       if (!mounted || session.sessionEpoch != epoch) return;
@@ -689,7 +689,10 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
     StaffDocument? pending;
     AudioPlayer? probe;
     try {
-      final document = await StaffDocuments.pick(_audioExtensions);
+      final document = await StaffDocuments.pick(
+        _audioExtensions,
+        practiceRecording: true,
+      );
       pending = document;
       if (document == null || !current()) return;
       final file = File(document.path);
@@ -698,7 +701,7 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
       if (format == null || size == 0 || size > _maxAudioBytes) {
         throw const AppException(
           code: 'PRACTICE_DRAFT_INVALID',
-          message: 'Chọn tệp MP3, M4A hoặc WAV hợp lệ, tối đa 20 MB.',
+          message: 'Chọn tệp MP3, M4A hoặc WAV hợp lệ, tối đa 100 MB.',
         );
       }
       if (!current()) return;
@@ -1041,7 +1044,7 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
           setState(() => _isSubmitting = false);
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Dung lượng tệp bản thu vượt quá giới hạn 20 MB.'),
+              content: Text('Dung lượng tệp bản thu vượt quá giới hạn 100 MB.'),
               backgroundColor: AppColors.error,
             ),
           );
@@ -1279,7 +1282,7 @@ class _PracticeDetailScreenState extends ConsumerState<PracticeDetailScreen>
                           shape: buttonShape,
                         ),
                         child: Text(
-                          scoring ? 'Đang chấm thử…' : 'Chấm thử bằng MIDI',
+                          scoring ? 'Đang chấm thử…' : 'Chấm thử',
                           textAlign: TextAlign.center,
                         ),
                       );

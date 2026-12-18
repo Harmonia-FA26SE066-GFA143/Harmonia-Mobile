@@ -10,6 +10,7 @@ import 'package:harmonia_mobile/core/errors/app_exceptions.dart';
 import 'package:harmonia_mobile/core/network/api_client.dart';
 import 'package:harmonia_mobile/core/session/session_manager.dart';
 import 'package:harmonia_mobile/features/music/data/score_timeline.dart';
+import 'package:harmonia_mobile/features/practice/presentation/practice_score_result.dart';
 import 'package:harmonia_mobile/features/staff_workspace/data/staff_operations_api.dart';
 import 'package:harmonia_mobile/features/staff_workspace/data/staff_documents.dart';
 import 'package:harmonia_mobile/features/staff_workspace/presentation/staff_rehearsals.dart';
@@ -70,12 +71,82 @@ void main() {
       expect(score.pitch, isNull);
       expect(score.chord, 85);
       expect(score.comment, 'Tập lại hợp âm đầu.');
+      expect(score.isTrackVoicePartUnknown, isFalse);
+      expect(score.commentError, isNull);
       expect(score.issues.single, (
         kind: 'WrongChord',
         start: 2.0,
         end: 5.0,
         amount: 30.0,
       ));
+    },
+  );
+
+  testWidgets(
+    'score result shows web warnings, all timed issues and AI errors',
+    (tester) async {
+      final api = makeApi(
+        (_) => jsonResponse(200, {
+          'score': 12,
+          'pitchScore': 60,
+          'rhythmScore': 70,
+          'coveragePercent': 20,
+          'trackName': 'P1',
+          'isTrackVoicePartUnknown': true,
+          'matchedTrackName': 'Alto',
+          'aiCommentError': 'AI_QUOTA_EXCEEDED',
+          'issues': [
+            {
+              'kind': 'KeyShift',
+              'startSeconds': 0,
+              'endSeconds': 20,
+              'amount': -2.5,
+            },
+            {
+              'kind': 'WrongPart',
+              'startSeconds': 0,
+              'endSeconds': 20,
+              'amount': 30,
+            },
+            {'kind': 'Flat', 'startSeconds': 1, 'endSeconds': 3, 'amount': 0.5},
+            {
+              'kind': 'Rushing',
+              'startSeconds': 4,
+              'endSeconds': 6,
+              'amount': 15,
+            },
+            {
+              'kind': 'Stopped',
+              'startSeconds': 7,
+              'endSeconds': 8,
+              'amount': 1,
+            },
+          ],
+        }),
+      );
+      final score = await tester.runAsync(() => api.scoreSubmission(eventId));
+      expect(score!.isTrackVoicePartUnknown, isTrue);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: PracticeScoreResult(score: score),
+            ),
+          ),
+        ),
+      );
+      expect(find.textContaining('Bản thu chỉ khớp 20%'), findsOneWidget);
+      expect(find.textContaining('Chưa xác định được bè'), findsOneWidget);
+      expect(find.textContaining('hát theo bè Alto'), findsOneWidget);
+      expect(
+        find.textContaining('thấp hơn bản mẫu 2,5 nửa cung'),
+        findsOneWidget,
+      );
+      expect(find.text('Thấp 0,5 nửa cung'), findsOneWidget);
+      expect(find.text('Nhanh 15%'), findsOneWidget);
+      expect(find.text('Dừng 1 giây'), findsOneWidget);
+      expect(find.textContaining('đã hết lượt dùng AI'), findsOneWidget);
+      expect(find.text('Bè P1'), findsNothing);
     },
   );
 

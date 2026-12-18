@@ -10,6 +10,7 @@ enum PracticeAudioFormat {
   const PracticeAudioFormat(this.contentType);
 
   final String contentType;
+  static const maxRecordingBytes = 100 * 1024 * 1024;
 
   static PracticeAudioFormat? fromFile(File file) {
     final name = file.uri.pathSegments.last;

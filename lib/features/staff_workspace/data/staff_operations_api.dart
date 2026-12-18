@@ -156,7 +156,9 @@ typedef AudioScore = ({
   int coverage,
   String? track,
   String? matchedTrack,
+  bool isTrackVoicePartUnknown,
   String? comment,
+  String? commentError,
   List<AudioScoreIssue> issues,
 });
 typedef AudioScoreIssue = ({
@@ -1079,7 +1081,9 @@ class StaffOperationsApi {
     coverage: _count(row, 'coveragePercent'),
     track: row['trackName'] as String?,
     matchedTrack: row['matchedTrackName'] as String?,
+    isTrackVoicePartUnknown: row['isTrackVoicePartUnknown'] == true,
     comment: row['aiComment'] as String?,
+    commentError: row['aiCommentError'] as String?,
     issues: [
       for (final issue in _rows(row['issues']))
         (
@@ -1095,7 +1099,7 @@ class StaffOperationsApi {
     (await _request<Map<String, dynamic>>(
       'POST',
       '$_submissions/${_id(id)}/score',
-      timeout: const Duration(seconds: 90),
+      timeout: const Duration(minutes: 5),
     ))!,
   );
 
@@ -1108,12 +1112,19 @@ class StaffOperationsApi {
         message: 'Chỉ chấp nhận tệp MP3, M4A hoặc WAV.',
       );
     }
+    final size = await file.length();
+    if (size == 0 || size > PracticeAudioFormat.maxRecordingBytes) {
+      throw const AppException(
+        code: 'PRACTICE_DRAFT_INVALID',
+        message: 'Hãy chọn bản thu MP3, M4A hoặc WAV hợp lệ, tối đa 100 MB.',
+      );
+    }
     return _score(
       (await _request<Map<String, dynamic>>(
         'POST',
         '/api/practice-assignments/mine/${_id(assignment)}/score',
         body: FormData.fromMap({'file': await format.toMultipart(file)}),
-        timeout: const Duration(seconds: 90),
+        timeout: const Duration(minutes: 5),
       ))!,
     );
   }

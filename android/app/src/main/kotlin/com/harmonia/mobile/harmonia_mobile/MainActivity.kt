@@ -18,6 +18,7 @@ import java.util.UUID
 class MainActivity : FlutterActivity() {
     private var pendingPickerResult: MethodChannel.Result? = null
     private var staffExtensions = emptySet<String>()
+    private var practiceRecording = false
     private var reportSource: File? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -62,6 +63,7 @@ class MainActivity : FlutterActivity() {
                     val picking = call.method == "pickStaffFile"
                     if (picking) {
                         staffExtensions = call.argument<List<String>>("extensions")?.toSet().orEmpty()
+                        practiceRecording = call.argument<Boolean>("practiceRecording") == true
                     } else {
                         reportSource = call.argument<String>("path")?.let { File(it) }
                     }
@@ -81,6 +83,7 @@ class MainActivity : FlutterActivity() {
                     } catch (_: Exception) {
                         pendingPickerResult = null
                         staffExtensions = emptySet()
+                        practiceRecording = false
                         reportSource = null
                         result.error("PICKER_FAILED", "Could not open the document picker.", null)
                     }
@@ -131,8 +134,10 @@ class MainActivity : FlutterActivity() {
         val result = pendingPickerResult ?: return
         pendingPickerResult = null
         val extensions = staffExtensions
+        val isPracticeRecording = practiceRecording
         val export = reportSource
         staffExtensions = emptySet()
+        practiceRecording = false
         reportSource = null
         val uri = data?.data
         if (resultCode != Activity.RESULT_OK || uri == null) {
@@ -144,7 +149,7 @@ class MainActivity : FlutterActivity() {
             Thread {
                 try {
                     val value = if (requestCode == STAFF_FILE_REQUEST_CODE) {
-                        copyStaffFile(uri, extensions)
+                        copyStaffFile(uri, extensions, isPracticeRecording)
                     } else {
                         val output = contentResolver.openOutputStream(uri)
                             ?: throw IllegalStateException("No output stream for report")
@@ -176,15 +181,16 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun copyStaffFile(uri: Uri, allowed: Set<String>): Map<String, String> {
+    private fun copyStaffFile(uri: Uri, allowed: Set<String>, isPracticeRecording: Boolean): Map<String, String> {
         val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }
             ?.let { File(it).name }.orEmpty()
         val extension = name.substringAfterLast('.', "").lowercase()
-        if (extension !in allowed) {
+        if (extension !in allowed || (isPracticeRecording && extension !in VOICE_EXTENSIONS)) {
             throw AvatarPickerException("STAFF_FILE_TYPE_NOT_ALLOWED", "Unsupported file type.")
         }
         val destination = File(cacheDir, "staff-${UUID.randomUUID()}.$extension")
+        val maxBytes = if (isPracticeRecording) MAX_PRACTICE_AUDIO_BYTES else MAX_VOICE_BYTES
         try {
             val input = contentResolver.openInputStream(uri)
                 ?: throw IllegalStateException("No input stream for file")
@@ -196,8 +202,9 @@ class MainActivity : FlutterActivity() {
                         val read = source.read(buffer)
                         if (read < 0) break
                         total += read
-                        if (total > MAX_VOICE_BYTES) {
-                            throw AvatarPickerException("STAFF_FILE_TOO_LARGE", "The file exceeds 20 MB.")
+                        if (total > maxBytes) {
+                            val code = if (isPracticeRecording) "PRACTICE_FILE_TOO_LARGE" else "STAFF_FILE_TOO_LARGE"
+                            throw AvatarPickerException(code, "The file exceeds the allowed size.")
                         }
                         output.write(buffer, 0, read)
                     }
@@ -321,6 +328,7 @@ class MainActivity : FlutterActivity() {
         private const val REPORT_REQUEST_CODE = 6830
         private const val MAX_AVATAR_BYTES = 2L * 1024 * 1024
         private const val MAX_VOICE_BYTES = 20L * 1024 * 1024
+        private const val MAX_PRACTICE_AUDIO_BYTES = 100L * 1024 * 1024
         private const val MAX_CLIP_BYTES = 100L * 1024 * 1024
         private val ALLOWED_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
         private val VOICE_EXTENSIONS = setOf("mp3", "m4a", "wav")

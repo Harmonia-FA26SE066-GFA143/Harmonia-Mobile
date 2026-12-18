@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:audioplayers/audioplayers.dart';
 
 import '../../music/data/music_file_loader.dart';
+import '../../practice/presentation/practice_score_result.dart';
 import '../../lookups/data/lookups_api_service.dart';
 import '../data/staff_operations_api.dart';
 import '../data/staff_dashboard_providers.dart';
@@ -142,78 +143,6 @@ String _status(String value) => switch (value) {
   _ => value,
 };
 
-String? practiceScoreIssueLabel(String kind) => switch (kind) {
-  'Flat' => 'Hát thấp hơn mẫu',
-  'Sharp' => 'Hát cao hơn mẫu',
-  'Rushing' => 'Vào nhanh',
-  'Dragging' => 'Vào chậm',
-  'WrongChord' => 'Hợp âm chưa khớp',
-  'Stopped' => 'Có đoạn dừng',
-  'KeyShift' => 'Có dấu hiệu lệch tông. Hãy hỏi lại ca trưởng.',
-  _ => null,
-};
-
-Future<void> showAudioScore(
-  BuildContext context,
-  AudioScore score, {
-  bool isMidiTrial = false,
-}) => showDialog<void>(
-  context: context,
-  builder: (context) => AlertDialog(
-    title: Text(
-      isMidiTrial
-          ? 'Kết quả chấm thử MIDI'
-          : 'Điểm tham khảo ${score.score}/100',
-    ),
-    scrollable: true,
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (isMidiTrial) Text('Điểm tham khảo ${score.score}/100'),
-        if (!score.isInstrument && score.track?.isNotEmpty == true)
-          Text(score.track!),
-        if (score.isInstrument && score.chord != null)
-          Text('Hợp âm ${score.chord}/100'),
-        if (!score.isInstrument && score.pitch != null)
-          Text('Cao độ ${score.pitch}/100'),
-        Text('Nhịp ${score.rhythm}/100'),
-        Text('Độ phủ ${score.coverage}%'),
-        if (!score.isInstrument &&
-            score.matchedTrack?.isNotEmpty == true &&
-            score.track?.isNotEmpty == true)
-          Text(
-            'Có vẻ bạn đang hát theo bè ${score.matchedTrack} thay vì bè ${score.track}.',
-          ),
-        for (final issue in score.issues)
-          if (practiceScoreIssueLabel(issue.kind) case final String label)
-            Text(
-              issue.kind == 'KeyShift'
-                  ? label
-                  : '${issue.start.toStringAsFixed(1)}–${issue.end.toStringAsFixed(1)} giây · $label',
-            ),
-        if (score.comment?.trim().isNotEmpty == true)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(score.comment!.trim()),
-          ),
-        const SizedBox(height: 8),
-        Text(
-          isMidiTrial
-              ? 'Kết quả chỉ để tham khảo và không được lưu. Bạn vẫn có thể nghe lại hoặc nộp bản thu.'
-              : 'Kết quả phân tích tự động.',
-        ),
-      ],
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Đóng'),
-      ),
-    ],
-  ),
-);
-
 class StaffSubmissionsScreen extends StatelessWidget {
   const StaffSubmissionsScreen({
     super.key,
@@ -343,6 +272,7 @@ class StaffSubmissionScreen extends ConsumerStatefulWidget {
 class _StaffSubmissionScreenState extends ConsumerState<StaffSubmissionScreen>
     with OpsActions<StaffSubmissionScreen> {
   final _player = AudioPlayer();
+  AudioScore? _scoreResult;
   bool _prepared = false;
   Duration _duration = Duration.zero;
   StaffOperationsApi get _api => ref.read(staffOperationsApiProvider);
@@ -387,7 +317,7 @@ class _StaffSubmissionScreenState extends ConsumerState<StaffSubmissionScreen>
           score = await _api.scoreSubmission(widget.id);
         }) &&
         mounted) {
-      await showAudioScore(context, score!);
+      setState(() => _scoreResult = score);
     }
   }
 
@@ -518,10 +448,35 @@ class _StaffSubmissionScreenState extends ConsumerState<StaffSubmissionScreen>
                 );
               },
             ),
-            OutlinedButton.icon(
-              onPressed: busy ? null : _grade,
-              icon: const Icon(Icons.graphic_eq),
-              label: const Text('Phân tích tự động'),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 12,
+                  children: [
+                    Text(
+                      'Đánh giá tự động (tham khảo)',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: busy ? null : _grade,
+                      icon: const Icon(Icons.graphic_eq),
+                      label: Text(
+                        _scoreResult == null
+                            ? 'Đánh giá tự động'
+                            : 'Đánh giá lại',
+                      ),
+                    ),
+                    if (_scoreResult case final score?)
+                      PracticeScoreResult(score: score)
+                    else
+                      const Text(
+                        'Giọng hát: 70% cao độ, 30% nhịp; nhạc cụ: 60% hợp âm, 40% nhịp. Điểm được tính theo phần bài đã hát hoặc chơi, chỉ để tham khảo.',
+                      ),
+                  ],
+                ),
+              ),
             ),
             if (submission.status != 'Overdue')
               FilledButton.icon(

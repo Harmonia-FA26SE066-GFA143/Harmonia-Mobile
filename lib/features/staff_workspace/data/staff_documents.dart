@@ -30,11 +30,17 @@ class StaffDocument {
 class StaffDocuments {
   static const _channel = MethodChannel('harmonia/avatar_picker');
 
-  static Future<StaffDocument?> pick(List<String> extensions) async {
+  static Future<StaffDocument?> pick(
+    List<String> extensions, {
+    bool practiceRecording = false,
+  }) async {
     try {
       final result = await _channel.invokeMapMethod<String, String>(
         'pickStaffFile',
-        {'extensions': extensions},
+        {
+          'extensions': extensions,
+          if (practiceRecording) 'practiceRecording': true,
+        },
       );
       return result == null
           ? null

@@ -44,6 +44,7 @@ private final class AvatarImagePickerPlugin: NSObject, FlutterPlugin, PHPickerVi
   private static let channelName = "harmonia/avatar_picker"
   private static let maxAvatarBytes = 2 * 1024 * 1024
   private static let maxVoiceBytes = 20 * 1024 * 1024
+  private static let maxPracticeAudioBytes = 100 * 1024 * 1024
   private static let maxClipBytes = 100 * 1024 * 1024
   private static let voiceExtensions: Set<String> = ["mp3", "m4a", "wav"]
   private static let evidenceExtensions: Set<String> = ["mp3", "m4a", "wav", "mp4", "mov"]
@@ -51,6 +52,7 @@ private final class AvatarImagePickerPlugin: NSObject, FlutterPlugin, PHPickerVi
   private weak var presenter: UIViewController?
   private var pendingResult: FlutterResult?
   private var staffExtensions: Set<String>?
+  private var practiceRecording = false
   private var exportingReport = false
 
   private init(presenter: UIViewController?) {
@@ -88,6 +90,7 @@ private final class AvatarImagePickerPlugin: NSObject, FlutterPlugin, PHPickerVi
     if call.method == "pickStaffFile" {
       let arguments = call.arguments as? [String: Any]
       staffExtensions = Set(arguments?["extensions"] as? [String] ?? [])
+      practiceRecording = arguments?["practiceRecording"] as? Bool ?? false
       let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data], asCopy: true)
       picker.delegate = self
       presenter.present(picker, animated: true)
@@ -172,11 +175,16 @@ private final class AvatarImagePickerPlugin: NSObject, FlutterPlugin, PHPickerVi
     do {
       let ext = url.pathExtension.lowercased()
       if let allowed = staffExtensions {
-        guard allowed.contains(ext) else { throw PickerError(code: "STAFF_FILE_TYPE_NOT_ALLOWED") }
+        guard allowed.contains(ext), !practiceRecording || Self.voiceExtensions.contains(ext) else {
+          throw PickerError(code: "STAFF_FILE_TYPE_NOT_ALLOWED")
+        }
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
         let size = (attributes[.size] as? NSNumber)?.intValue ?? 0
         guard size > 0 else { throw PickerError(code: "STAFF_FILE_REQUIRED") }
-        guard size <= Self.maxVoiceBytes else { throw PickerError(code: "STAFF_FILE_TOO_LARGE") }
+        let maxBytes = practiceRecording ? Self.maxPracticeAudioBytes : Self.maxVoiceBytes
+        guard size <= maxBytes else {
+          throw PickerError(code: practiceRecording ? "PRACTICE_FILE_TOO_LARGE" : "STAFF_FILE_TOO_LARGE")
+        }
 
         let destination = FileManager.default.temporaryDirectory
           .appendingPathComponent("staff-\(UUID().uuidString).\(ext)")
@@ -219,6 +227,7 @@ private final class AvatarImagePickerPlugin: NSObject, FlutterPlugin, PHPickerVi
       guard let result = self.pendingResult else { return }
       self.pendingResult = nil
       self.staffExtensions = nil
+      self.practiceRecording = false
       self.exportingReport = false
       result(value)
     }
