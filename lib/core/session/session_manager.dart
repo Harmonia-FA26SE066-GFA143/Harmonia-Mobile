@@ -45,15 +45,17 @@ class SessionManager extends ChangeNotifier {
 
   SessionManager(this._storage);
 
-  Future<void> initialize({bool verifyAccount = false}) async {
+  /// Returns a cached staff role that must sign in through Web, if present.
+  Future<MobileRole?> initialize({bool verifyAccount = false}) async {
     final initialEpoch = _sessionEpoch;
+    MobileRole? blockedRole;
     try {
       final token = await _storage.getAccessToken();
       final role = MobileRole.fromWire(await _storage.getUserRole());
       final pwChangeRequired = await _storage.isPasswordChangeRequired();
-      if (_sessionEpoch != initialEpoch) return;
+      if (_sessionEpoch != initialEpoch) return null;
 
-      if (token != null && token.isNotEmpty && role != null) {
+      if (token != null && token.isNotEmpty && role == MobileRole.choirMember) {
         _status = verifyAccount
             ? AuthStatus.restoring
             : AuthStatus.authenticated;
@@ -61,9 +63,10 @@ class SessionManager extends ChangeNotifier {
         _isPasswordChangeRequired = pwChangeRequired;
         _sessionEpoch++;
       } else {
-        if (token != null && role == null) {
+        if (token != null && role != MobileRole.choirMember) {
+          blockedRole = role;
           await _storage.clearAll();
-          if (_sessionEpoch != initialEpoch) return;
+          if (_sessionEpoch != initialEpoch) return null;
         }
         _status = AuthStatus.unauthenticated;
         _role = null;
@@ -71,12 +74,12 @@ class SessionManager extends ChangeNotifier {
         _sessionEpoch++;
       }
     } catch (_) {
-      if (_sessionEpoch != initialEpoch) return;
+      if (_sessionEpoch != initialEpoch) return null;
       // Secure storage read error recovery: prevent getting stuck at Splash
       try {
         await _storage.clearAll();
       } catch (_) {}
-      if (_sessionEpoch != initialEpoch) return;
+      if (_sessionEpoch != initialEpoch) return null;
       _status = AuthStatus.unauthenticated;
       _role = null;
       _isPasswordChangeRequired = false;
@@ -85,6 +88,7 @@ class SessionManager extends ChangeNotifier {
 
     _statusController.add(_status);
     notifyListeners();
+    return blockedRole;
   }
 
   void completeRestoration(int epoch, MobileRole verifiedRole) {

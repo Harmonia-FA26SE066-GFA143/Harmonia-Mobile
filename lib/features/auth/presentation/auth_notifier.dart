@@ -89,8 +89,14 @@ class AuthNotifier extends Notifier<AuthState> {
     final session = ref.read(sessionManagerProvider);
     final initialEpoch = session.sessionEpoch;
     if (session.status != AuthStatus.restoring) {
-      await session.initialize(verifyAccount: true);
+      final blockedRole = await session.initialize(verifyAccount: true);
       if (!ref.mounted || session.sessionEpoch != initialEpoch + 1) {
+        return false;
+      }
+      if (blockedRole != null) {
+        state = AuthState(
+          errorMessage: ErrorMessages.getMessage('FORBIDDEN_ROLE'),
+        );
         return false;
       }
     }

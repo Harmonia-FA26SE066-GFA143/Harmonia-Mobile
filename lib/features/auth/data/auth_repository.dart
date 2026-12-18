@@ -92,10 +92,10 @@ class AuthRepositoryImpl implements AuthRepository {
         message: 'Tài khoản của bạn đã bị vô hiệu hoá.',
       );
     }
-    if (MobileRole.fromWire(user.roleName) == null) {
+    if (MobileRole.fromWire(user.roleName) != MobileRole.choirMember) {
       return const AppException(
         code: 'FORBIDDEN_ROLE',
-        message: 'Vai trò này không dùng được trên Harmonia Mobile.',
+        message: 'Vai trò này không dùng được trên Harmonia Mobile. Vui lòng đăng nhập trên Harmonia Web.',
       );
     }
     return null;

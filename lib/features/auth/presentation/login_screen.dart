@@ -267,7 +267,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Đăng nhập tài khoản Harmonia',
+                            'Đăng nhập tài khoản ca viên',
                             textAlign: TextAlign.center,
                             style: type.bodyMedium?.copyWith(
                               color: AppColors.onPrimaryContainer,

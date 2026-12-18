@@ -228,7 +228,7 @@ void main() {
 
   for (final role in MobileRole.values) {
     test(
-      'password login and account restoration use ${role.wireName}',
+      'password login and account restoration enforce ${role.wireName}',
       () async {
         final user = account(role: role.wireName);
         api.loginResponse = LoginResponse(
@@ -237,6 +237,22 @@ void main() {
           refreshToken: 'login-refresh',
           user: user,
         );
+        if (role != MobileRole.choirMember) {
+          final notifier = container.read(authNotifierProvider.notifier);
+          expect(
+            await notifier.login(email: user.email, password: 'test-password'),
+            isFalse,
+          );
+          expect(session.isAuthenticated, isFalse);
+          expect(await storage.getAccessToken(), isNull);
+          expect(await storage.getRefreshToken(), isNull);
+          expect(api.currentDeviceLogoutCalls, 1);
+          expect(
+            container.read(authNotifierProvider).errorMessage,
+            contains('Harmonia Web'),
+          );
+          return;
+        }
         await repository.login(email: user.email, password: 'test-password');
         expect(session.role, role);
         expect(await storage.getUserRole(), role.wireName);
@@ -778,252 +794,41 @@ void main() {
 
   for (final role in [MobileRole.choirDirector, MobileRole.parishPriest]) {
     testWidgets(
-      'verified ${role.wireName} opens its tabs and notification target',
+      'cached ${role.wireName} is rejected and protected routes stay locked',
       (tester) async {
-        final director = role == MobileRole.choirDirector;
-        final workspace = director ? '/manage' : '/approvals';
-        final label = director ? 'Quản lý' : 'Phê duyệt';
-        final referenceType = director ? 'DirectorNote' : 'SongList';
-        final detail = director
-            ? '/director-note/resource'
-            : '/song-list/resource';
-        final resource = director
-            ? '/api/director-notes/resource'
-            : '/api/song-lists/resource';
-        final workspaceApi = director
-            ? '/api/choirs'
-            : '/api/song-lists/pending';
         await saveAccount(authenticate: false);
         await storage.saveUser(
           id: 'staff',
           email: 'staff@example.test',
           roleName: role.wireName,
         );
-        api.meHandler = () async => account(id: 'staff', role: role.wireName);
-        final eventApi = director
-            ? '/api/schedule/events/event'
-            : '/api/liturgical-events/event';
-        var reviewStatus = 'Submitted';
-        final event = {
-          'id': 'event',
-          'status': director ? 'Published' : 'Draft',
-          'title': 'Chương trình kiểm thử',
-          'eventDate': '2099-11-09',
-          'time': '10:00:00',
-          'locationName': 'Nhà thờ chính',
-          'specialRequirements': 'Chuẩn bị trước giờ lễ',
-        };
-        final requests = <String>[];
-        final dio = Dio()
-          ..httpClientAdapter = AccountAdapter((request) {
-            final path = request.path;
-            requests.add(path);
-            if (path == '/api/liturgical-events') {
-              return jsonResponse(200, {
-                'items': [event],
-              });
-            }
-            if (path == '/api/member-skills/pending' ||
-                path == '/api/practice-submissions') {
-              expect(request.queryParameters['pageSize'], 1);
-              return jsonResponse(200, {'items': [], 'totalCount': 2});
-            }
-            if (path == eventApi) return jsonResponse(200, event);
-            if (path == '/api/liturgical-events/event/choirs') {
-              return jsonResponse(200, [
-                {
-                  'choirId': 'lead-choir',
-                  'name': 'Ca đoàn Cecilia',
-                  'isActive': true,
-                  'isLead': true,
-                  'directorId': 'director',
-                  'substituteDirectorId': 'staff',
-                },
-              ]);
-            }
-            if (path == '/api/song-lists/resource/review') {
-              expect(request.method, 'POST');
-              expect(request.data, {'decision': 'Approve', 'notes': null});
-              reviewStatus = 'Approved';
-              return jsonResponse(200, {});
-            }
-            if (path == workspaceApi) {
-              return jsonResponse(
-                200,
-                director
-                    ? [
-                        {'name': 'Ca đoàn Cecilia', 'isActive': true},
-                      ]
-                    : [
-                        {
-                          'id': 'resource',
-                          'eventId': 'event',
-                          'status': 'Submitted',
-                          'version': 1,
-                        },
-                      ],
-              );
-            }
-            if (path == '/api/notifications/unread-count') {
-              return jsonResponse(200, 0);
-            }
-            if (path == '/api/notifications') {
-              return jsonResponse(200, {
-                'items': [
-                  {
-                    'id': 'notification',
-                    'type': director ? 'DirectorNote' : 'SongListSubmitted',
-                    'title': 'Thông báo theo vai trò',
-                    'content': 'Thông tin chi tiết',
-                    'referenceType': referenceType,
-                    'referenceId': 'resource',
-                    'createdAt': '2026-11-09T00:00:00Z',
-                    'isRead': true,
-                  },
-                ],
-              });
-            }
-            if (path == resource) {
-              return jsonResponse(
-                200,
-                director
-                    ? {
-                        'fromUserName': 'Cha xứ',
-                        'content': 'Nội dung ghi chú đầy đủ',
-                        'sentAt': '2026-11-09T00:00:00Z',
-                      }
-                    : {
-                        'id': 'resource',
-                        'eventId': 'event',
-                        'status': reviewStatus,
-                        'items': [
-                          {'id': 'item', 'songTitle': 'Ca nhập lễ'},
-                        ],
-                      },
-              );
-            }
-            return jsonResponse(404, {'code': 'NOT_FOUND'});
-          });
-        final roleContainer = ProviderContainer(
-          overrides: [
-            sessionManagerProvider.overrideWithValue(session),
-            authRepositoryProvider.overrideWithValue(repository),
-            apiClientProvider.overrideWithValue(
-              ApiClient(
-                storage: storage,
-                sessionManager: session,
-                customDio: dio,
-              ),
-            ),
-          ],
-        );
-        addTearDown(() async {
-          await tester.pumpWidget(const SizedBox.shrink());
-          roleContainer.dispose();
-          dio.close();
-        });
-        final router = roleContainer.read(appRouterProvider);
+        final router = container.read(appRouterProvider);
         await tester.pumpWidget(
           UncontrolledProviderScope(
-            container: roleContainer,
+            container: container,
             child: MaterialApp.router(routerConfig: router),
           ),
         );
         await tester.pumpAndSettle();
 
-        expect(session.status, AuthStatus.authenticated);
-        expect(router.routeInformationProvider.value.uri.path, '/home');
-        expect(find.text(role.label), findsOneWidget);
-        if (director) {
-          expect(
-            find.widgetWithText(ListTile, 'Kỹ năng chờ duyệt'),
-            findsOneWidget,
-          );
-          expect(
-            find.widgetWithText(ListTile, 'Bản thu chờ chấm'),
-            findsOneWidget,
-          );
-          expect(find.text('2'), findsNWidgets(2));
-        }
-        await tester.tap(find.text(label));
-        await tester.pumpAndSettle();
-        expect(router.routeInformationProvider.value.uri.path, workspace);
-        expect(requests, contains(workspaceApi));
-        expect(
-          find.text(director ? 'Ca đoàn Cecilia' : 'Danh sách bài hát • Bản 1'),
-          findsOneWidget,
-        );
-        expect(
-          tester
-              .widget<NavigationBar>(find.byType(NavigationBar))
-              .selectedIndex,
-          2,
-        );
+        expect(session.status, AuthStatus.unauthenticated);
+        expect(session.role, isNull);
+        expect(await storage.getAccessToken(), isNull);
+        expect(await storage.getRefreshToken(), isNull);
+        expect(api.meCalls, 0);
+        expect(router.routeInformationProvider.value.uri.path, '/login');
+        expect(find.textContaining('Harmonia Web'), findsOneWidget);
 
-        await tester.tap(
-          find.widgetWithText(NavigationDestination, 'Trang chủ'),
-        );
-        await tester.pumpAndSettle();
-        expect(router.routeInformationProvider.value.uri.path, '/home');
-
-        final workspaceTab = find.widgetWithText(NavigationDestination, label);
-        await tester.tap(workspaceTab);
-        await tester.pumpAndSettle();
-        expect(router.routeInformationProvider.value.uri.path, workspace);
-        await tester.tap(workspaceTab);
-        await tester.pumpAndSettle();
-        expect(router.routeInformationProvider.value.uri.path, workspace);
-
-        router.go(director ? '/approvals' : '/manage');
-        await tester.pumpAndSettle();
-        expect(router.routeInformationProvider.value.uri.path, '/home');
-        router.go('/practice-detail/member-assignment');
-        await tester.pumpAndSettle();
-        expect(router.routeInformationProvider.value.uri.path, '/home');
-        expect(requests.any((path) => path.contains('/mine')), isFalse);
-
-        await tester.tap(find.text('Lịch'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Chương trình kiểm thử'));
-        await tester.pumpAndSettle();
-        expect(requests, contains(eventApi));
-        expect(find.text('Ghi chú mục vụ & Dặn dò phòng áo'), findsOneWidget);
-        expect(
-          find.widgetWithText(
-            FilledButton,
-            director ? 'Đề xuất bài hát' : 'Công bố phụng vụ',
-          ),
-          findsOneWidget,
-        );
-        router.pop();
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.text('Thông báo'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Thông báo theo vai trò'));
-        await tester.pumpAndSettle();
-        expect(
-          router.routerDelegate.currentConfiguration.last.matchedLocation,
-          detail,
-        );
-        expect(requests, contains(resource));
-        expect(
-          find.text(director ? 'Nội dung ghi chú đầy đủ' : 'Ca nhập lễ'),
-          findsOneWidget,
-        );
-        if (!director) {
-          final approve = find.widgetWithText(
-            FilledButton,
-            'Phê duyệt danh sách',
-          );
-          await tester.ensureVisible(approve);
-          await tester.tap(approve);
+        for (final path in [
+          '/manage',
+          '/approvals',
+          '/staff-submission/resource',
+        ]) {
+          router.go(path);
           await tester.pumpAndSettle();
-          await tester.tap(find.widgetWithText(FilledButton, 'Xác nhận'));
-          await tester.pumpAndSettle();
-          expect(requests, contains('/api/song-lists/resource/review'));
-          expect(find.text('Đã duyệt'), findsOneWidget);
+          expect(router.routeInformationProvider.value.uri.path, '/login');
         }
+        expect(find.byType(NavigationBar), findsNothing);
       },
     );
   }
